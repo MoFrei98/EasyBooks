@@ -54,6 +54,13 @@ data class PageAnalysis(
 class TypicalBounds(private val even: Crop?, private val odd: Crop?, private val all: Crop?) {
     fun forPage(page: Int): Crop? = (if (page % 2 == 0) even else odd) ?: all
 
+    /** Typische Grenzen gerader und ungerader Seiten zusammen (ein Blatt für beide). */
+    fun bothSides(): Crop? {
+        val a = forPage(0)
+        val b = forPage(1)
+        return if (a != null && b != null) a.union(b) else a ?: b
+    }
+
     companion object {
         private const val MIN_SAMPLES_PER_PARITY = 3
 
@@ -149,5 +156,43 @@ object CropMath {
         // Fast kein Rand vorhanden: lieber die ganze Seite zeigen.
         if (padded.width > 0.97f && padded.height > 0.97f) return Crop.FULL
         return padded
+    }
+
+    /** Seitenverhältnis (Höhe / Breite) des Ausschnitts [crop] einer Seite mit [pageWidth] x [pageHeight]. */
+    fun aspect(crop: Crop, pageWidth: Float, pageHeight: Float): Float =
+        (pageHeight * crop.height) / (pageWidth * crop.width)
+
+    /**
+     * Vergrößert [crop] in einer Richtung, bis der Ausschnitt das Seitenverhältnis [target]
+     * (Höhe / Breite) hat. So werden alle Blätter eines aufgeschlagenen Buchs gleich groß.
+     *
+     * Es kommt nur Rand dazu, nie wird Inhalt abgeschnitten: Der Ausschnitt wächst um seine
+     * Mitte und wird an den Seitenrändern zurückgeschoben. Reicht die Seite nicht, endet er
+     * am Seitenrand.
+     */
+    fun matchAspect(crop: Crop, target: Float, pageWidth: Float, pageHeight: Float): Crop {
+        if (target <= 0f || pageWidth <= 0f || pageHeight <= 0f) return crop
+        val current = aspect(crop, pageWidth, pageHeight)
+        return when {
+            current < target -> {
+                // Zu breit: höher machen.
+                val (top, bottom) = grow(crop.top, crop.bottom, target * pageWidth * crop.width / pageHeight)
+                Crop(crop.left, top, crop.right, bottom)
+            }
+            current > target -> {
+                // Zu hoch: breiter machen.
+                val (left, right) = grow(crop.left, crop.right, pageHeight * crop.height / (target * pageWidth))
+                Crop(left, top = crop.top, right = right, bottom = crop.bottom)
+            }
+            else -> crop
+        }
+    }
+
+    /** Strecke von [start] bis [end] auf [length] verlängert, innerhalb von 0..1. */
+    private fun grow(start: Float, end: Float, length: Float): Pair<Float, Float> {
+        val l = length.coerceAtMost(1f)
+        if (l <= end - start) return start to end
+        val from = ((start + end) / 2f - l / 2f).coerceIn(0f, 1f - l)
+        return from to from + l
     }
 }

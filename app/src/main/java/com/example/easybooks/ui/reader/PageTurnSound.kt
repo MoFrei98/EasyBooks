@@ -2,7 +2,6 @@ package com.example.easybooks.ui.reader
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioManager
 import android.media.SoundPool
 import com.example.easybooks.R
 import kotlin.random.Random
@@ -11,18 +10,18 @@ import kotlin.random.Random
  * Spielt das Umblätter-Geräusch. Die kurzen Sounds werden beim Öffnen des Readers
  * vorgeladen, damit sie auch bei schnellem Blättern ohne Verzögerung starten.
  *
- * Im Lautlos- und Vibrationsmodus bleibt es still; die Lautstärke folgt den
- * System-Tönen des Handys.
+ * Das Geräusch läuft über die Medienlautstärke (im Reader mit den Lautstärketasten
+ * einstellbar) und spielt auch im Lautlos- und Vibrationsmodus: Wer es in der App
+ * einschaltet, will es hören. Früher lief es als Systemton; der ist auf vielen Handys
+ * leise oder aus (z. B. Samsung) und bleibt bei "Bitte nicht stören" stumm (issue #39).
  */
 class PageTurnSound(context: Context) : AutoCloseable {
-
-    private val audio = context.getSystemService(AudioManager::class.java)
 
     private val pool = SoundPool.Builder()
         .setMaxStreams(3)
         .setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
         )
@@ -36,7 +35,6 @@ class PageTurnSound(context: Context) : AutoCloseable {
 
     /** @param bookPages true für "Buchseiten" (volles Rascheln), false für "Slideshow". */
     fun play(bookPages: Boolean) {
-        if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         val sound = if (bookPages) {
             // Nie zweimal hintereinander dieselbe Variante.
             var index = Random.nextInt(pageSounds.size)
@@ -53,7 +51,6 @@ class PageTurnSound(context: Context) : AutoCloseable {
 
     /** Ein fester Buchdeckel wird auf- oder zugeklappt (Ansicht "Altes Buch"). */
     fun playCover() {
-        if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         pool.play(coverSound, 1f, 1f, 1, 0, Random.nextDouble(0.97, 1.03).toFloat())
     }
 

@@ -1,5 +1,6 @@
 package com.example.easybooks.ui.reader
 
+import android.media.AudioManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -341,6 +342,14 @@ private fun PagedReader(
         if (settings.pageTurnSound) PageTurnSound(context.applicationContext) else null
     }
     DisposableEffect(sound) { onDispose { sound?.close() } }
+    // Mit eingeschaltetem Geräusch regeln die Lautstärketasten im Reader die Medienlautstärke,
+    // auch wenn gerade nichts zu hören ist.
+    val activity = LocalActivity.current
+    DisposableEffect(activity, sound != null) {
+        val previous = activity?.volumeControlStream
+        if (sound != null) activity?.volumeControlStream = AudioManager.STREAM_MUSIC
+        onDispose { if (activity != null && previous != null) activity.volumeControlStream = previous }
+    }
 
     // Seite, für die das Geräusch zuletzt gespielt wurde (verhindert doppeltes Rascheln).
     val soundedPage = remember { IntArray(1) { -1 } }

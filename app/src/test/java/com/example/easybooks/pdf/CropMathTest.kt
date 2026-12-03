@@ -116,4 +116,47 @@ class CropMathTest {
         val typical = TypicalBounds.from(listOf(1 to Crop(0.1f, 0.1f, 0.9f, 0.9f)))
         assertEquals(Crop(0.1f, 0.1f, 0.9f, 0.9f), typical.forPage(4))
     }
+
+    @Test
+    fun `typical bounds of both sides cover mirrored margins`() {
+        val samples = (1..6).map { it to if (it % 2 == 0) Crop(0.2f, 0.1f, 0.9f, 0.9f) else Crop(0.1f, 0.1f, 0.8f, 0.85f) }
+        assertEquals(Crop(0.1f, 0.1f, 0.9f, 0.9f), TypicalBounds.from(samples).bothSides())
+    }
+
+    @Test
+    fun `match aspect makes a wide crop taller around its middle`() {
+        // Quadratische Seite, Ausschnitt 0.8 breit und 0.4 hoch; gewünscht: Höhe = Breite.
+        val crop = CropMath.matchAspect(Crop(0.1f, 0.3f, 0.9f, 0.7f), target = 1f, pageWidth = 100f, pageHeight = 100f)
+        assertEquals(0.1f, crop.top, 1e-4f)
+        assertEquals(0.9f, crop.bottom, 1e-4f)
+        assertEquals(0.1f, crop.left, 1e-4f)
+        assertEquals(0.9f, crop.right, 1e-4f)
+    }
+
+    @Test
+    fun `match aspect makes a tall crop wider and stays on the page`() {
+        // Inhalt am linken Rand: Der Ausschnitt wächst nach rechts statt über den Rand hinaus.
+        val crop = CropMath.matchAspect(Crop(0.0f, 0.1f, 0.4f, 0.9f), target = 1f, pageWidth = 100f, pageHeight = 100f)
+        assertEquals(0.0f, crop.left, 1e-4f)
+        assertEquals(0.8f, crop.right, 1e-4f)
+        assertEquals(1f, CropMath.aspect(crop, 100f, 100f), 1e-4f)
+    }
+
+    @Test
+    fun `match aspect never cuts content`() {
+        // Selbst die ganze Seite ist zu schmal: Der Ausschnitt endet an den Seitenrändern.
+        val crop = CropMath.matchAspect(Crop(0.2f, 0.0f, 0.8f, 1.0f), target = 0.5f, pageWidth = 100f, pageHeight = 100f)
+        assertEquals(Crop(0f, 0f, 1f, 1f), crop)
+    }
+
+    @Test
+    fun `both sides of a spread get the same size`() {
+        // Gerade und ungerade Seiten mit gespiegelten Rändern und etwas unterschiedlicher Höhe.
+        val even = Crop(0.2f, 0.1f, 0.9f, 0.9f)
+        val odd = Crop(0.1f, 0.1f, 0.8f, 0.86f)
+        val target = CropMath.aspect(even.union(odd), 100f, 150f)
+        val a = CropMath.matchAspect(even, target, 100f, 150f)
+        val b = CropMath.matchAspect(odd, target, 100f, 150f)
+        assertEquals(CropMath.aspect(a, 100f, 150f), CropMath.aspect(b, 100f, 150f), 1e-4f)
+    }
 }

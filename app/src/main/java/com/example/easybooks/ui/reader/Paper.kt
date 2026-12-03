@@ -36,6 +36,9 @@ import kotlin.math.roundToInt
 
 private const val MAX_SHEETS = 3
 
+/** Größte Zahl der Blattlagen im Buchblock unter einer Seite im aufgeschlagenen Buch. */
+private const val MAX_BLOCK_LAYERS = 7
+
 /** Lage einer Seite im aufgeschlagenen Buch. */
 internal enum class PageSide {
     /** Einzelne Seite: Blattkanten links und rechts, Bundsteg links. */
@@ -75,6 +78,9 @@ private class InsetRectangle(private val inset: Dp) : Shape {
  * - [side] links oder rechts: Die Seite liegt in einem aufgeschlagenen Buch. Darunter sind der
  *   Buchblock und der Ledereinband zu sehen, am Bundsteg ist die Seite bündig, damit sich linke
  *   und rechte Seite beim Weitergleiten zu einem Buch zusammenfügen.
+ * - [spine] Lage des Bundstegs im aufgeschlagenen Buch: 0 = links (rechte Seite), 1 = rechts
+ *   (linke Seite). Beim Umblättern wandert er mit, damit das Buch nicht plötzlich die Richtung
+ *   wechselt. Ohne Angabe folgt er aus [side].
  */
 @Composable
 internal fun Paper(
@@ -85,6 +91,7 @@ internal fun Paper(
     modifier: Modifier = Modifier,
     aged: Boolean = false,
     side: PageSide = PageSide.SINGLE,
+    spine: () -> Float = { if (side == PageSide.LEFT) 1f else 0f },
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalReaderColors.current
@@ -110,8 +117,10 @@ internal fun Paper(
             .drawBehind {
                 if (book) {
                     // Linke Seiten: gelesene Blätter darunter; rechte Seiten: die noch zu lesenden.
-                    val fraction = if (side == PageSide.LEFT) readFraction else 1f - readFraction
-                    drawOpenBook(colors, spineRight = side == PageSide.LEFT, fraction = fraction, dark = darkPaper)
+                    val s = spine().coerceIn(0f, 1f)
+                    val right = blockLayers(1f - readFraction)
+                    val layers = (right + (blockLayers(readFraction) - right) * s).roundToInt()
+                    drawOpenBook(colors, spine = s, layers = layers, dark = darkPaper)
                 } else {
                     // Bei ausgefransten Kanten oben und unten nicht hervorschauen lassen.
                     drawSheetEdges(colors, leftSheets, rightSheets, if (aged) FrayDepth.toPx() else 0f)
@@ -122,13 +131,14 @@ internal fun Paper(
             .background(paperColor, ground)
             .drawWithContent {
                 drawContent()
-                drawSpineShade(
-                    colors.shade,
-                    spineAlpha,
-                    onRight = side == PageSide.LEFT,
-                    widthFraction = if (book) 0.075f else 0.045f,
-                    blendMode = overlay,
-                )
+                if (book) {
+                    // Der Schatten am Bundsteg wandert beim Umblättern mit dem Bundsteg.
+                    val s = spine().coerceIn(0f, 1f)
+                    if (s < 1f) drawSpineShade(colors.shade, spineAlpha * (1f - s), onRight = false, widthFraction = 0.075f, blendMode = overlay)
+                    if (s > 0f) drawSpineShade(colors.shade, spineAlpha * s, onRight = true, widthFraction = 0.075f, blendMode = overlay)
+                } else {
+                    drawSpineShade(colors.shade, spineAlpha, onRight = false, widthFraction = 0.045f, blendMode = overlay)
+                }
                 val d = dim()
                 if (d > 0f) drawRect(colors.shade, alpha = 0.22f * d, blendMode = overlay)
             },
@@ -228,38 +238,47 @@ private fun DrawScope.drawSheetEdges(colors: ReaderColors, left: Int, right: Int
  * Buchblock aus übereinanderliegenden Blättern. Außen, oben und unten steht beides über die
  * Seite hinaus, am Bundsteg schließt es bündig ab (dort liegt die andere Buchhälfte).
  *
- * @param fraction Anteil der Blätter auf dieser Seite des Buchs (0..1)
+ * Der Einband steht immer gleich weit über, egal wie dick der Buchblock gerade ist. So passen
+ * linke und rechte Buchhälfte am Bundsteg immer genau zusammen.
+ *
+ * @param spine Lage des Bundstegs: 0 = links (rechte Buchhälfte), 1 = rechts (linke Buchhälfte).
+ *   Dazwischen wandert der Überstand des Einbands von der einen auf die andere Seite.
+ * @param layers Blattlagen des Buchblocks unter der Seite (siehe [blockLayers])
  */
-private fun DrawScope.drawOpenBook(colors: ReaderColors, spineRight: Boolean, fraction: Float, dark: Boolean) {
+private fun DrawScope.drawOpenBook(colors: ReaderColors, spine: Float, layers: Int, dark: Boolean) {
     val w = size.width
     val h = size.height
     val step = 1.4.dp.toPx()
-    val layers = (2 + (5 * fraction).roundToInt()).coerceIn(2, 7)
     val overhang = 5.dp.toPx()
-    val cover = layers * step + overhang
-    val far = 10_000f
+    val cover = MAX_BLOCK_LAYERS * step + overhang
+    val shadowStep = 1.6.dp.toPx()
+    // Wie weit das Buch links und rechts übersteht (1 = ganz, 0 = bündig am Bundsteg).
+    val outLeft = spine
+    val outRight = 1f - spine
 
-    /** Fläche, die außen, oben und unten um [grow] über die Seite hinausgeht. */
-    fun outer(grow: Float): Rect =
-        if (spineRight) Rect(-grow, -grow, w, h + grow) else Rect(0f, -grow, w + grow, h + grow)
+    /** Fläche, die oben und unten um [grow] und außen (je nach Bundsteg) über die Seite hinausgeht. */
+    fun outer(grow: Float): Rect = Rect(-grow * outLeft, -grow, w + grow * outRight, h + grow)
 
-    clipRect(left = if (spineRight) -far else 0f, top = -far, right = if (spineRight) w else far, bottom = far) {
-        // Weicher Schatten des Buchs auf dem Tisch.
-        val shadowStep = 1.6.dp.toPx()
+    // Am Bundsteg wird abgeschnitten; je weiter er wandert, desto mehr Buch ist dort zu sehen.
+    val reach = cover + 8 * shadowStep
+    clipRect(left = -reach * outLeft, top = -10_000f, right = w + reach * outRight, bottom = 10_000f) {
+        // Weicher Schatten des Buchs auf dem Tisch; am Bundsteg wie der Einband über den Rand
+        // hinaus, sonst hätte er dort eine Kerbe zwischen den Buchhälften.
+        val extra = 24.dp.toPx()
         for (i in 7 downTo 1) {
             val r = outer(cover + i * shadowStep)
+            val shadow = Rect(r.left - extra * outRight, r.top, r.right + extra * outLeft, r.bottom)
             drawRoundRect(
                 Color.Black.copy(alpha = 0.07f),
-                topLeft = r.topLeft + Offset(0f, 1.5.dp.toPx()),
-                size = r.size,
+                topLeft = shadow.topLeft + Offset(0f, 1.5.dp.toPx()),
+                size = shadow.size,
                 cornerRadius = CornerRadius(6.dp.toPx() + i * shadowStep),
             )
         }
         // Einband aus grünem Leder, außen abgerundet; am Bundsteg über den Rand hinaus, damit
         // dort keine Rundung zu sehen ist.
         val c = outer(cover)
-        val extra = 24.dp.toPx()
-        val binding = if (spineRight) Rect(c.left, c.top, c.right + extra, c.bottom) else Rect(c.left - extra, c.top, c.right, c.bottom)
+        val binding = Rect(c.left - extra * outRight, c.top, c.right + extra * outLeft, c.bottom)
         val leather = if (dark) {
             listOf(Color(0xFF1C3320), Color(0xFF122216))
         } else {
@@ -277,8 +296,8 @@ private fun DrawScope.drawOpenBook(colors: ReaderColors, spineRight: Boolean, fr
         val g = outer(cover - 2.dp.toPx())
         drawRoundRect(
             gold.copy(alpha = 0.55f),
-            topLeft = if (spineRight) g.topLeft else Offset(g.left - extra, g.top),
-            size = Size(g.width + extra, g.height),
+            topLeft = Offset(g.left - extra * outRight, g.top),
+            size = Size(g.width + extra * (outLeft + outRight), g.height),
             cornerRadius = CornerRadius(3.dp.toPx()),
             style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx()),
         )
@@ -293,11 +312,14 @@ private fun DrawScope.drawOpenBook(colors: ReaderColors, spineRight: Boolean, fr
             val edge = shade.copy(alpha = 0.6f)
             drawRect(edge, topLeft = r.topLeft, size = Size(r.width, line))
             drawRect(edge, topLeft = Offset(r.left, r.bottom - line), size = Size(r.width, line))
-            val x = if (spineRight) r.left else r.right - line
-            drawRect(edge, topLeft = Offset(x, r.top), size = Size(line, r.height))
+            if (outLeft > 0f) drawRect(edge, topLeft = Offset(r.left, r.top), size = Size(line, r.height), alpha = outLeft)
+            if (outRight > 0f) drawRect(edge, topLeft = Offset(r.right - line, r.top), size = Size(line, r.height), alpha = outRight)
         }
     }
 }
+
+/** Blattlagen des Buchblocks auf einer Seite des Buchs mit dem Anteil [fraction] (0..1) der Blätter. */
+private fun blockLayers(fraction: Float): Int = (2 + (5 * fraction).roundToInt()).coerceIn(2, MAX_BLOCK_LAYERS)
 
 private fun DrawScope.drawSpineShade(
     shade: Color,
