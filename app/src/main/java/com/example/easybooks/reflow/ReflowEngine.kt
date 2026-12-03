@@ -128,15 +128,18 @@ class ReflowEngine(
      * Setzt eine Bildschirmseite zusammen. Wörter werden nur abgedunkelt eingezeichnet,
      * damit der weiße Rand eines Wortes nie die Schrift eines Nachbarn überdeckt.
      */
-    suspend fun compose(page: ScreenPage, frame: ReflowFrame): Bitmap {
+    suspend fun compose(page: ScreenPage, frame: ReflowFrame, fullSheet: Boolean = false): Bitmap {
         // Ganzseitige Bilder bekommen ein Blatt in ihrer eigenen Größe (kein weißer Rand).
-        val image = page.placements.singleOrNull()?.takeIf { page.imageOnly }
+        // Mit [fullSheet] liegen sie mittig auf einem ganzen Blatt, das ringsum durchsichtig
+        // bleibt; dort scheint später das Papier durch.
+        val imagePage = page.imageOnly && page.placements.size == 1
+        val image = page.placements.singleOrNull()?.takeIf { imagePage && !fullSheet }
         val bitmap = if (image != null) {
             Bitmap.createBitmap(max(1, image.dstWidth.roundToInt()), max(1, image.dstHeight.roundToInt()), Bitmap.Config.ARGB_8888)
         } else {
             Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888)
         }
-        bitmap.eraseColor(Color.WHITE)
+        bitmap.eraseColor(if (imagePage && fullSheet) Color.TRANSPARENT else Color.WHITE)
         val canvas = Canvas(bitmap)
         if (image != null) canvas.translate(-image.dstX, -image.dstY)
         val darken = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DARKEN) }

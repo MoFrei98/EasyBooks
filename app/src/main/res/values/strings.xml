@@ -104,7 +104,7 @@
     <string name="view_old_book_hint">Ein aufgeschlagenes Buch auf dem Tisch: altes Papier, umblättern wie im Buch</string>
     <string name="settings_page_size">Schriftgröße</string>
     <string name="page_turn_sound">Umblätter-Sound</string>
-    <string name="page_turn_sound_hint">Papierrascheln beim Umblättern. Still im Lautlos-Modus.</string>
+    <string name="page_turn_sound_hint">Papierrascheln beim Umblättern. Lautstärke über die Medienlautstärke.</string>
     <string name="done">Fertig</string>
 
     <!-- Fehler -->

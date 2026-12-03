@@ -142,13 +142,23 @@ class ReaderViewModel(app: Application, private val bookId: String) : AndroidVie
     suspend fun pageSize(page: Int): Size = requireDocument().pageSize(page)
 
     /** Ausschnitt einer Seite für das Format "Ränder entfernen". */
-    suspend fun pageCrop(page: Int, tight: Boolean = false): Crop {
+    suspend fun pageCrop(page: Int, tight: Boolean = false, sameSize: Boolean = false): Crop {
         val doc = requireDocument()
-        val typical = (typicalBounds ?: viewModelScope.async { computeTypicalBounds(doc) }
-            .also { typicalBounds = it }).await()
+        val typical = typical(doc)
         val padding = if (tight) CropMath.PADDING_TIGHT else CropMath.PADDING
-        return CropMath.cropFor(boundsOf(doc, page), typical.forPage(page), padding)
+        val crop = CropMath.cropFor(boundsOf(doc, page), typical.forPage(page), padding)
+        if (!sameSize) return crop
+        // Aufgeschlagenes Buch: Alle Blätter bekommen das Seitenverhältnis eines typischen
+        // Blatts, damit linke und rechte Seite am Bundsteg gleich groß sind (issue #38).
+        val reference = doc.pageSize(if (doc.pageCount > 1) 1 else 0)
+        val sheet = CropMath.cropFor(null, typical.bothSides(), padding)
+        val target = CropMath.aspect(sheet, reference.width.toFloat(), reference.height.toFloat())
+        val size = doc.pageSize(page)
+        return CropMath.matchAspect(crop, target, size.width.toFloat(), size.height.toFloat())
     }
+
+    private suspend fun typical(doc: PdfDocument): TypicalBounds =
+        (typicalBounds ?: viewModelScope.async { computeTypicalBounds(doc) }.also { typicalBounds = it }).await()
 
     /** Ob die Seite überwiegend ein Bild ist (wird im Dark Mode nicht invertiert). */
     suspend fun isImagePage(page: Int): Boolean = analysisOf(requireDocument(), page).isImage
@@ -243,12 +253,13 @@ class ReaderViewModel(app: Application, private val bookId: String) : AndroidVie
         savePosition(page.position(engine.lineCount(page.startPage)))
     }
 
-    suspend fun renderReflowPage(layout: ReflowLayout, index: Int): ImageBitmap? {
+    /** @param fullSheet Bildseiten auf einem Blatt in voller Größe (aufgeschlagenes Buch) */
+    suspend fun renderReflowPage(layout: ReflowLayout, index: Int, fullSheet: Boolean = false): ImageBitmap? {
         val engine = reflow ?: return null
         val page = layout.pages.getOrNull(index) ?: return null
-        val key = "reflow@${layout.params}@$index"
+        val key = "reflow@${layout.params}@$index@$fullSheet"
         bitmaps.get(key)?.let { return it.asImageBitmap() }
-        val bitmap = engine.compose(page, layout.params.frame)
+        val bitmap = engine.compose(page, layout.params.frame, fullSheet)
         bitmaps.put(key, bitmap)
         return bitmap.asImageBitmap()
     }
