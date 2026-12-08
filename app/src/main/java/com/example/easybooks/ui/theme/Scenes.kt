@@ -11,6 +11,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import kotlin.math.PI
 import kotlin.math.asin
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.pow
@@ -35,15 +36,24 @@ internal object Scenes {
     /** Gemalt wird in einem Drittel der Auflösung; beim Anzeigen wird weich vergrößert. */
     const val SCALE = 1f / 3f
 
-    /** Bücherwand der Bibliothek. */
-    fun library(width: Int, height: Int, density: Float, dark: Boolean): Bitmap =
+    /**
+     * Bücherwand der Bibliothek, mindestens [height] hoch. Sie lässt sich nahtlos untereinander
+     * legen: Beim Scrollen gleitet sie langsamer als die Bücher davor mit. Das Licht im Raum liegt
+     * nicht darin, es bleibt beim Scrollen stehen (siehe [libraryHeight]).
+     */
+    fun library(width: Int, height: Int, density: Float): Bitmap {
+        val h = libraryHeight(height, density)
         // Nur leicht unscharf, damit die Bücherwand gut zu erkennen bleibt.
-        render(width, height, blur = 1) { c ->
-            val w = width.toFloat()
-            val h = height.toFloat()
-            c.bookshelfWall(0f, 0f, w, h, density, scale = 1f, random = Random(7))
-            c.roomLight(w, h, dark, lightX = w * 0.5f, lightY = h * 0.2f)
+        return render(width, h, blur = 1) { c ->
+            c.bookshelfWall(0f, 0f, width.toFloat(), h.toFloat(), density, scale = 1f, random = Random(7), withCornice = false)
         }
+    }
+
+    /** Höhe der Bücherwand für eine Fläche der Höhe [height]: ganze Regalfächer, damit sie sich wiederholen lässt. */
+    fun libraryHeight(height: Int, density: Float): Int {
+        val pitch = SHELF_PITCH * density
+        return (ceil(height / pitch) * pitch).roundToInt()
+    }
 
     /**
      * Vor einem Schreibtisch in der Bibliothek stehen: oben die Regale, davor die hintere
@@ -104,11 +114,23 @@ private val BookColors: IntArray = longArrayOf(
 
 private const val GOLD = 0xFFC9A55A.toInt()
 
+/** Abstand der Regalböden in dp (Fach plus Boden). */
+private const val SHELF_PITCH = 152f
+
 /**
  * Regalwand von vorn: Gesims oben, Seitenwände zwischen den Fächern, Regalböden und Bücher.
  * [scale] verkleinert alles (weiter hinten im Raum).
  */
-private fun Canvas.bookshelfWall(l: Float, t: Float, r: Float, b: Float, d: Float, scale: Float, random: Random) {
+private fun Canvas.bookshelfWall(
+    l: Float,
+    t: Float,
+    r: Float,
+    b: Float,
+    d: Float,
+    scale: Float,
+    random: Random,
+    withCornice: Boolean = true,
+) {
     val u = d * scale
     save()
     clipRect(l, t, r, b)
@@ -117,16 +139,17 @@ private fun Canvas.bookshelfWall(l: Float, t: Float, r: Float, b: Float, d: Floa
     drawRect(l, t, r, b, woodPaint(1.5f * scale, alpha = 70))
 
     val upright = 18f * u
-    val cornice = 30f * u
+    val corniceHeight = if (withCornice) 30f * u else 0f
     val board = 15f * u
-    val pitch = 152f * u
+    val pitch = SHELF_PITCH * u
     val width = r - l
     val bays = max(1, (width / (210f * u)).roundToInt())
     val xs = FloatArray(bays + 1) { l + width * it / bays }
 
     val boards = ArrayList<Float>()
-    var top = t + cornice
-    while (top < b) {
+    var top = t + corniceHeight
+    // Ohne Gesims endet die Wand genau unter einem Regalboden und lässt sich darunter fortsetzen.
+    while (top < b - 0.5f) {
         val floor = top + pitch - board
         for (i in 0 until bays) {
             val x0 = xs[i] + upright / 2f
@@ -144,7 +167,7 @@ private fun Canvas.bookshelfWall(l: Float, t: Float, r: Float, b: Float, d: Floa
     }
     for (y in boards) shelfBoard(l, r, y, board, u, scale)
     for (x in xs) upright(x - upright / 2f, x + upright / 2f, t, b, u, scale)
-    cornice(l, r, t, cornice, u, scale)
+    if (withCornice) cornice(l, r, t, corniceHeight, u, scale)
     restore()
 }
 

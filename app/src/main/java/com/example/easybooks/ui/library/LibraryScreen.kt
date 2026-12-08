@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -56,14 +57,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +81,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -85,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.easybooks.ui.LocalBookFlight
 import com.example.easybooks.R
 import com.example.easybooks.data.Book
 import com.example.easybooks.data.BookFilter
@@ -109,6 +121,10 @@ import com.example.easybooks.ui.theme.PlaqueStyle
 import com.example.easybooks.ui.theme.RibbonProgress
 import com.example.easybooks.ui.theme.Scene
 import com.example.easybooks.ui.theme.SceneBackdrop
+import com.example.easybooks.ui.theme.ShelfSign
+import com.example.easybooks.ui.theme.onWall
+import com.example.easybooks.ui.theme.AddBookSign
+import com.example.easybooks.ui.theme.LocalDecorated
 import com.example.easybooks.ui.theme.Textures
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -146,6 +162,7 @@ fun LibraryScreen(
     val pickPdf: () -> Unit = { picker.launch(arrayOf("application/pdf")) }
 
     var dialog by remember { mutableStateOf<LibraryDialog?>(null) }
+    val wall = rememberSaveable(saver = WallScroll.Saver) { WallScroll() }
     val ui = state
     val inFolder = ui != null && ui.path.isNotEmpty()
     val searchOpen = ui?.query != null
@@ -154,8 +171,9 @@ fun LibraryScreen(
     BackHandler(enabled = searchOpen) { vm.closeSearch() }
 
     Box(Modifier.fillMaxSize()) {
-        // Hinter der Bibliothek steht eine Bücherwand, leicht unscharf (issue #43).
-        SceneBackdrop(Scene.LIBRARY)
+        // Hinter der Bibliothek steht eine Bücherwand, leicht unscharf (issue #43). Beim Scrollen
+        // gleitet sie langsamer mit, als stünde sie hinter den Büchern.
+        SceneBackdrop(Scene.LIBRARY, scroll = { wall.offset })
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
@@ -213,11 +231,16 @@ fun LibraryScreen(
             },
             floatingActionButton = {
                 if (ui != null && !searchOpen && (ui.totalBooks > 0 || ui.folders.isNotEmpty() || inFolder)) {
-                    Plaque(
-                        text = stringResource(R.string.add_pdf),
-                        onClick = pickPdf,
-                        icon = Icons.Filled.Add,
-                    )
+                    // Alte Bücherei: ein gegossenes Bronzeschild mit Plus und Buch.
+                    if (LocalDecorated.current) {
+                        AddBookSign(contentDescription = stringResource(R.string.add_pdf), onClick = pickPdf)
+                    } else {
+                        Plaque(
+                            text = stringResource(R.string.add_pdf),
+                            onClick = pickPdf,
+                            icon = Icons.Filled.Add,
+                        )
+                    }
                 }
             },
             snackbarHost = { SnackbarHost(snackbar) },
@@ -259,6 +282,7 @@ fun LibraryScreen(
                             else -> LibraryGrid(
                                 ui = ui,
                                 vm = vm,
+                                wall = wall,
                                 onOpenBook = onOpenBook,
                                 onDialog = { dialog = it },
                             )
@@ -357,9 +381,16 @@ fun LibraryScreen(
 private fun LibraryGrid(
     ui: LibraryUiState,
     vm: LibraryViewModel,
+    wall: WallScroll,
     onOpenBook: (String) -> Unit,
     onDialog: (LibraryDialog) -> Unit,
 ) {
+    val gridState = rememberLazyGridState()
+    // Ganz oben steht die Bücherwand wieder wie am Anfang.
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0 }
+            .collect { top -> if (top) wall.offset = 0f }
+    }
     val rootLabel = stringResource(R.string.library_title)
     // In der Suche steht bei jedem Treffer, wo er liegt.
     fun location(folder: String?): String? = when {
@@ -369,10 +400,14 @@ private fun LibraryGrid(
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 150.dp),
+        state = gridState,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize(),
+        // Direkt am Raster: Nur was es selbst scrollt zählt, nicht das Ziehen zum Aktualisieren.
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(wall),
     ) {
         items(ui.folders, key = { "folder:" + it.path }) { tile ->
             FolderCard(
@@ -474,13 +509,18 @@ private fun FilterChips(filter: BookFilter, onFilter: (BookFilter) -> Unit) {
             BookFilter.FINISHED to R.string.filter_finished,
         ).forEach { (option, label) ->
             val selected = filter == option
-            Plaque(
-                text = stringResource(label),
-                onClick = { onFilter(option) },
-                style = if (selected) PlaqueStyle.BRASS else PlaqueStyle.OUTLINE,
-                small = true,
-                selected = selected,
-            )
+            // Alte Bücherei: Messingschilder wie an den Regalen, das gewählte im Kerzenschein.
+            if (LocalDecorated.current) {
+                ShelfSign(text = stringResource(label), selected = selected, onClick = { onFilter(option) })
+            } else {
+                Plaque(
+                    text = stringResource(label),
+                    onClick = { onFilter(option) },
+                    style = if (selected) PlaqueStyle.BRASS else PlaqueStyle.OUTLINE,
+                    small = true,
+                    selected = selected,
+                )
+            }
         }
     }
 }
@@ -522,7 +562,7 @@ private fun LocationLabel(location: String) {
         Spacer(Modifier.width(4.dp))
         Text(
             location,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.onWall(LocalDarkTheme.current),
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -597,6 +637,8 @@ private fun FolderCard(
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // Die Schrift steht direkt vor der Bücherwand: ein weicher Lichthof hält sie lesbar.
+    val dark = LocalDarkTheme.current
     Column(
         Modifier
             .clip(MaterialTheme.shapes.medium)
@@ -608,7 +650,7 @@ private fun FolderCard(
         Row(verticalAlignment = Alignment.Top) {
             Text(
                 text = tile.name,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.onWall(dark),
                 maxLines = 2,
                 minLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -642,8 +684,8 @@ private fun FolderCard(
         Spacer(Modifier.height(4.dp))
         Text(
             pluralStringResource(R.plurals.book_count, tile.bookCount, tile.bookCount),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall.onWall(dark),
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
@@ -760,13 +802,18 @@ private fun BookCard(
     onRemove: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // Die Schrift steht direkt vor der Bücherwand: ein weicher Lichthof hält sie lesbar.
+    val dark = LocalDarkTheme.current
+    // Fliegt das Buch gerade zum Lesetisch oder zurück, bleibt sein Platz im Regal leer.
+    val away = LocalBookFlight.current?.hides(book.uuid) == true
+    val present by animateFloatAsState(if (away) 0f else 1f, tween(SHELF_FADE_MS), label = "away")
     Column(
         Modifier
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
             .padding(8.dp)
     ) {
-        Box {
+        Box(Modifier.graphicsLayer { alpha = present }) {
             LeatherFrame(Modifier.fillMaxWidth()) {
                 CoverImage(
                     book = book,
@@ -774,6 +821,7 @@ private fun BookCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.707f),
+                    flies = true,
                 )
             }
             // Gelesene Bücher tragen oben rechts ein Wachssiegel, das über die Ecke hinaussteht.
@@ -789,7 +837,7 @@ private fun BookCard(
         Row(verticalAlignment = Alignment.Top) {
             Text(
                 text = book.title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.onWall(dark),
                 maxLines = 2,
                 minLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -832,8 +880,8 @@ private fun BookCard(
         // Autor und Jahr; immer eine Zeile, damit die Karten gleich hoch bleiben.
         Text(
             text = listOfNotNull(book.author, book.publishYear?.toString()).joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall.onWall(dark),
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             minLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -845,13 +893,13 @@ private fun BookCard(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = stringResource(R.string.page_of, book.lastPage + 1, book.pageCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall.onWall(dark),
+                color = MaterialTheme.colorScheme.onSurface,
             )
         } else {
             Text(
                 text = stringResource(R.string.book_new),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.onWall(dark),
                 color = MaterialTheme.colorScheme.primary,
             )
         }
@@ -859,15 +907,23 @@ private fun BookCard(
 }
 
 @Composable
-private fun CoverImage(book: Book, file: File, modifier: Modifier = Modifier) {
+private fun CoverImage(book: Book, file: File, modifier: Modifier = Modifier, flies: Boolean = false) {
     // pageCount ändert sich, sobald ein neu gefundenes Buch sein Cover bekommen hat.
     val cover by produceState<ImageBitmap?>(null, file.path, book.pageCount) {
         value = withContext(Dispatchers.IO) {
             runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
         }
     }
+    // Mit [flies] kann das Cover beim Öffnen aus dem Regal zum Lesetisch fliegen (siehe [BookFlight]).
+    val flight = if (flies) LocalBookFlight.current else null
+    if (flight != null) {
+        DisposableEffect(flight, book.uuid) { onDispose { flight.forget(book.uuid) } }
+        LaunchedEffect(flight, book.uuid, cover) { cover?.let { flight.shelve(book.uuid, cover = it) } }
+    }
     Box(
-        modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier
+            .then(if (flight != null) Modifier.onGloballyPositioned { flight.shelve(book.uuid, coords = it) } else Modifier)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         val bitmap = cover
@@ -934,3 +990,24 @@ private fun EmptyState(
         }
     }
 }
+
+/**
+ * Wie weit das Raster der Bibliothek gescrollt ist ([offset], Pixel), danach gleitet die
+ * Bücherwand dahinter (siehe [SceneBackdrop]). Gezählt wird, was das Raster beim Wischen und
+ * Ausrollen tatsächlich scrollt.
+ */
+internal class WallScroll : NestedScrollConnection {
+    var offset by mutableFloatStateOf(0f)
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        offset -= consumed.y
+        return Offset.Zero
+    }
+
+    companion object {
+        val Saver = Saver<WallScroll, Float>(save = { it.offset }, restore = { WallScroll().apply { offset = it } })
+    }
+}
+
+/** So schnell leert sich ein Platz im Regal, wenn das Buch davonfliegt, und füllt sich wieder. */
+private const val SHELF_FADE_MS = 200

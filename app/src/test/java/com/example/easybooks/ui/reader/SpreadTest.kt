@@ -1,6 +1,5 @@
 package com.example.easybooks.ui.reader
 
-import com.example.easybooks.data.PageTurn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,26 +22,58 @@ class SpreadTest {
     }
 
     @Test
-    fun `book under a turning page moves smoothly from right to left half`() {
-        // Rechte Seite liegt noch flach: Bundsteg links. Ganz umgeblättert: rechts.
-        assertEquals(0f, spineWhileTurning(-0.9999f), 1e-3f)
-        assertEquals(0.5f, spineWhileTurning(-0.5f), 1e-4f)
-        assertEquals(1f, spineWhileTurning(0f), 0f)
-        // Stetig und ohne Sprung: kleine Schritte im Wischen ändern ihn nur wenig.
-        var previous = spineWhileTurning(-0.999f)
-        for (i in 1..999) {
-            val next = spineWhileTurning(-0.999f + i / 1000f)
-            assertTrue(next >= previous && next - previous < 0.002f)
+    fun `turning a right page shows the next right page underneath, then the view glides left`() {
+        // Sechs Seiten ohne Deckel: 0 rechts, 1 links, 2 rechts, 3 links ...
+        // Seite 2 (rechts) wird umgeblättert: darunter liegt Seite 4, links noch Seite 1.
+        assertEquals(4, bookUnderLeaf(2.3f, coverFirst = false, backCover = -1))
+        assertTrue(bookVisible(4, 2.3f, coverFirst = false, backCover = -1))
+        assertTrue(bookVisible(1, 2.3f, coverFirst = false, backCover = -1))
+        // Seite 3 steht auf der Rückseite des Blatts, sie selbst liegt erst danach da.
+        assertTrue(!bookVisible(3, 2.3f, coverFirst = false, backCover = -1))
+        assertTrue(bookVisible(3, 3f, coverFirst = false, backCover = -1))
+        // Erst bleibt der Blick auf der Seite darunter, dann gleitet er nach links.
+        assertEquals(0f, bookCamera(2.2f, from = 2, coverFirst = false, backCover = -1), 0f)
+        assertEquals(1f, bookCamera(3f, from = 2, coverFirst = false, backCover = -1), 0f)
+        assertEquals(1f, bookCamera(2.9999f, from = 2, coverFirst = false, backCover = -1), 1e-3f)
+        var previous = 0f
+        for (i in 0..1000) {
+            val next = bookCamera(2f + i / 1000f, from = 2, coverFirst = false, backCover = -1)
+            assertTrue(next >= previous && next - previous < 0.01f)
             previous = next
         }
     }
 
     @Test
-    fun `only left pages move the spine while turning`() {
-        val turning = bookSpine(PageSide.LEFT, PageTurn.CURL) { -0.5f }
-        assertEquals(0.5f, turning(), 1e-4f)
-        assertEquals(0f, bookSpine(PageSide.RIGHT, PageTurn.CURL) { 0.5f }(), 0f)
-        assertEquals(1f, bookSpine(PageSide.LEFT, PageTurn.SLIDE) { -0.5f }(), 0f)
+    fun `turning back first shows the page under the lifted leaf`() {
+        // Von Seite 3 (links) zurück: Der Blick bleibt erst links, dann gleitet er nach rechts.
+        assertEquals(1f, bookCamera(2.8f, from = 3, coverFirst = false, backCover = -1), 0f)
+        assertTrue(bookCamera(2.05f, from = 3, coverFirst = false, backCover = -1) < 0.05f)
+        assertEquals(0f, bookCamera(2f, from = 3, coverFirst = false, backCover = -1), 0f)
+    }
+
+    @Test
+    fun `from a left page the eyes simply move on to the right page`() {
+        assertEquals(0.75f, bookCamera(1.25f, from = 1, coverFirst = false, backCover = -1), 1e-5f)
+        assertTrue(bookVisible(1, 1.25f, coverFirst = false, backCover = -1))
+        assertTrue(bookVisible(2, 1.25f, coverFirst = false, backCover = -1))
+        assertEquals(-1, bookUnderLeaf(1.25f, coverFirst = false, backCover = -1))
+    }
+
+    @Test
+    fun `hard cover glances left and the opened cover lies left while page 1 is turned`() {
+        // Deckel: kurz nach links schauen, darunter liegt gleich Seite 1.
+        assertEquals(coverGlance(0.6f), bookCamera(0.6f, from = 0, coverFirst = true, backCover = -1), 0f)
+        assertEquals(1, bookUnderLeaf(0.6f, coverFirst = true, backCover = -1))
+        // Seite 1 wird umgeblättert: links liegt der aufgeschlagene Deckel, darunter Seite 3.
+        assertTrue(bookVisible(0, 1.5f, coverFirst = true, backCover = -1))
+        assertEquals(3, bookUnderLeaf(1.5f, coverFirst = true, backCover = -1))
+    }
+
+    @Test
+    fun `the last right page turns onto the back cover without moving the view`() {
+        // Fünf Seiten: die letzte (Index 4) liegt rechts, danach der hintere Deckel (Index 5).
+        assertEquals(0f, bookCamera(4.6f, from = 4, coverFirst = false, backCover = 5), 0f)
+        assertEquals(5, bookUnderLeaf(4.6f, coverFirst = false, backCover = 5))
     }
 
     @Test

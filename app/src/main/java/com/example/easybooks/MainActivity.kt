@@ -9,12 +9,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -24,6 +29,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.easybooks.ui.BookFlight
+import com.example.easybooks.ui.BookFlightOverlay
+import com.example.easybooks.ui.LocalBookFlight
 import com.example.easybooks.ui.library.LibraryScreen
 import com.example.easybooks.ui.library.LibraryViewModel
 import com.example.easybooks.data.AppSettings
@@ -32,11 +40,13 @@ import com.example.easybooks.data.SettingsRepository
 import com.example.easybooks.data.ThemeMode
 import com.example.easybooks.ui.settings.ThemeToggleButton
 import com.example.easybooks.ui.reader.ReaderScreen
+import com.example.easybooks.ui.reader.spread
 import com.example.easybooks.ui.settings.SettingsActivity
 import com.example.easybooks.ui.settings.UpdatePrompt
 import com.example.easybooks.ui.theme.EasyBooksTheme
 import com.example.easybooks.ui.theme.LocalDarkTheme
 import com.example.easybooks.ui.theme.isDarkTheme
+import com.example.easybooks.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -113,32 +123,44 @@ private fun EasyBooksNavigation(
         }
     }
 
-    NavHost(navController = navController, startDestination = Routes.LIBRARY) {
-        composable(Routes.LIBRARY) {
-            LibraryScreen(
-                vm = libraryViewModel,
-                onOpenBook = { navController.navigate(Routes.reader(it)) },
-                onChooseLibraryFolder = chooseLibraryFolder,
-                topBarActions = {
-                    ThemeToggleButton(onToggle = toggleDark, sound = settings.pageTurnSound)
-                    IconButton(onClick = openSettings) {
-                        Icon(painterResource(R.drawable.ic_quill_paper), contentDescription = stringResource(R.string.settings))
-                    }
-                },
-            )
+    // Beim Öffnen fliegt das Cover aus dem Regal auf den Lesetisch, beim Zurückgehen wieder hinein.
+    // Nur im aufgeschlagenen Buch: Nur dort liegt es auf dem Tisch.
+    val flight = remember { BookFlight() }
+    val reducedMotion = rememberReducedMotion()
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalBookFlight provides flight) {
+            NavHost(navController = navController, startDestination = Routes.LIBRARY) {
+                composable(Routes.LIBRARY) {
+                    LibraryScreen(
+                        vm = libraryViewModel,
+                        onOpenBook = {
+                            if (settings.spread && !reducedMotion) flight.takeOff(it, darkTheme)
+                            navController.navigate(Routes.reader(it))
+                        },
+                        onChooseLibraryFolder = chooseLibraryFolder,
+                        topBarActions = {
+                            ThemeToggleButton(onToggle = toggleDark, sound = settings.pageTurnSound)
+                            IconButton(onClick = openSettings) {
+                                Icon(painterResource(R.drawable.ic_quill_paper), contentDescription = stringResource(R.string.settings))
+                            }
+                        },
+                    )
+                }
+                composable(
+                    route = Routes.READER,
+                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                ) { entry ->
+                    val bookId = entry.arguments?.getString("id").orEmpty()
+                    ReaderScreen(
+                        bookId = bookId,
+                        settings = settings,
+                        onBack = { navController.popBackStack() },
+                        onOpenSettings = openSettings,
+                        onToggleDark = toggleDark,
+                    )
+                }
+            }
         }
-        composable(
-            route = Routes.READER,
-            arguments = listOf(navArgument("id") { type = NavType.StringType }),
-        ) { entry ->
-            val bookId = entry.arguments?.getString("id").orEmpty()
-            ReaderScreen(
-                bookId = bookId,
-                settings = settings,
-                onBack = { navController.popBackStack() },
-                onOpenSettings = openSettings,
-                onToggleDark = toggleDark,
-            )
-        }
+        BookFlightOverlay(flight)
     }
 }

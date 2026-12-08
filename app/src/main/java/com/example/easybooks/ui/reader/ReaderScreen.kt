@@ -48,6 +48,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -56,11 +57,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -82,10 +88,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.easybooks.R
 import com.example.easybooks.data.AppSettings
-import com.example.easybooks.data.ReadingView
 import com.example.easybooks.data.PageTurn
+import com.example.easybooks.data.ReadingView
 import com.example.easybooks.data.ZoomMode
 import com.example.easybooks.reflow.ReflowFrame
+import com.example.easybooks.ui.BookFlight
+import com.example.easybooks.ui.LocalBookFlight
 import com.example.easybooks.ui.settings.ThemeToggleButton
 import com.example.easybooks.ui.theme.BookPlace
 import com.example.easybooks.ui.theme.BrassRule
@@ -95,18 +103,25 @@ import com.example.easybooks.ui.theme.Palette
 import com.example.easybooks.ui.theme.Plaque
 import com.example.easybooks.ui.theme.PlaqueStyle
 import com.example.easybooks.ui.theme.brassSliderColors
+import com.example.easybooks.ui.theme.candleShade
+import com.example.easybooks.ui.theme.drawCandleFlicker
+import com.example.easybooks.ui.theme.flameOnScreen
 import com.example.easybooks.ui.theme.leatherBackground
 import com.example.easybooks.ui.theme.readerDesk
+import com.example.easybooks.ui.theme.rememberCandleTime
 import com.example.easybooks.ui.theme.rememberDesk
+import com.example.easybooks.ui.theme.rememberReducedMotion
 import com.example.easybooks.ui.theme.woodBackground
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun ReaderScreen(
@@ -127,7 +142,10 @@ fun ReaderScreen(
             .woodBackground(LocalDarkTheme.current)
     ) {
         when (val s = state) {
-            ReaderState.Loading -> CircularProgressIndicator(color = Palette.BrassLight, modifier = Modifier.align(Alignment.Center))
+            // Fliegt das Buch gerade aus dem Regal herein, braucht es keinen Ladekreis.
+            ReaderState.Loading -> if (LocalBookFlight.current?.arriving(bookId) != true) {
+                CircularProgressIndicator(color = Palette.BrassLight, modifier = Modifier.align(Alignment.Center))
+            }
             is ReaderState.Failed -> ReaderError(
                 state = s,
                 onBack = onBack,
@@ -137,7 +155,9 @@ fun ReaderScreen(
                 },
                 modifier = Modifier.align(Alignment.Center),
             )
-            is ReaderState.Ready -> Reader(vm, s, settings, onBack, onOpenSettings, onToggleDark)
+            is ReaderState.Ready -> CompositionLocalProvider(LocalReaderBook provides bookId) {
+                Reader(vm, s, settings, onBack, onOpenSettings, onToggleDark)
+            }
         }
     }
 }
@@ -320,6 +340,8 @@ private fun ReflowPreparing(
  * Im aufgeschlagenen Buch folgt nach der letzten Seite die Innenseite des hinteren Deckels
  * (Index [pageCount]). Bleibt man dort, klappt der Deckel zu, man sieht das Buch von hinten; nach
  * einer Pause wird es kleiner, verschwindet, und es geht zurück in die Bibliothek (issue #50).
+ * Ein angefangenes Buch liegt beim Öffnen zuerst geschlossen da und schlägt sich dann an der
+ * Lesestelle auf.
  */
 @Composable
 private fun PagedReader(
@@ -371,16 +393,87 @@ private fun PagedReader(
     }
     DisposableEffect(sound) { onDispose { sound?.close() } }
 
+    // Die gezeichneten Seiten; beim Umblättern steht die nächste auf der Rückseite des Blatts.
+    val faces = remember { BookFaces() }
+    // Der Lesetisch ist gemalt: Das geschlossene Buch soll gleich auf ihm liegen.
+    var deskReady by remember { mutableStateOf(false) }
+
     // Auf dem hinteren Deckel kurz innehalten, das Buch zuklappen, eine Pause, dann wird es
     // kleiner und es geht zurück in die Bibliothek.
     val shut = remember { Animatable(0f) }
     val closing = remember { Animatable(0f) }
     val currentOnBack by rememberUpdatedState(onBack)
     val shutState = remember { { shut.value } }
-    // Zurück in die Bibliothek: Das Buch klappt auf den Vorderdeckel zu.
-    val front = remember { Animatable(0f) }
-    var frontClose by remember { mutableStateOf<FrontClose?>(null) }
-    var frontFromLeft by remember { mutableStateOf(false) }
+    // Ein angefangenes Buch liegt zuerst geschlossen da und schlägt sich dann an der Lesestelle auf.
+    // Mit „Animationen entfernen“ liegt es gleich offen da.
+    val reducedMotion = rememberReducedMotion()
+    val startPage = remember { pagerState.currentPage }
+    var opening by rememberSaveable { mutableStateOf(spread && startPage > 0 && !reducedMotion) }
+    // Kommt das Buch gerade aus dem Regal geflogen (siehe [BookFlight]), zeigt es sich erst nach der Landung.
+    val flight = LocalBookFlight.current
+    val bookId = LocalReaderBook.current
+    val darkTheme = LocalDarkTheme.current
+    val landing = remember { BookLanding() }
+    val arriving = remember { flight != null && bookId != null && flight.arriving(bookId) }
+    val appear = remember { Animatable(if (opening || arriving) 0f else 1f) }
+    // Zurück ins Regal geflogen: Auf dem Tisch liegt nichts mehr.
+    var flownAway by remember { mutableStateOf(false) }
+    // Zurück in die Bibliothek: Das Buch klappt auf den Vorderdeckel zu (beim Öffnen umgekehrt).
+    val front = remember { Animatable(if (opening) 1f else 0f) }
+
+    /** So klappt das Buch auf Seite [current] zu: die linke Hälfte samt Deckel über die rechte. */
+    fun frontCloseAt(current: Int): FrontClose {
+        val before = current - 1
+        return when {
+            pageSide(current, spread = true, coverFirst) == PageSide.LEFT ->
+                FrontClose(left = current, right = if (current + 1 < pagerState.pageCount) current + 1 else -1) { front.value }
+            before >= 0 && pageSide(before, spread = true, coverFirst) == PageSide.LEFT ->
+                FrontClose(left = before, right = current) { front.value }
+            else -> FrontClose(left = -1, right = current) { front.value }
+        }
+    }
+    var frontClose by remember { mutableStateOf(if (opening) frontCloseAt(startPage) else null) }
+    var frontFromLeft by remember {
+        mutableStateOf(opening && pageSide(startPage, spread = true, coverFirst) == PageSide.LEFT)
+    }
+    // Aufschlagen: warten, bis Deckel und Seite darunter gezeichnet sind, das geschlossene Buch
+    // zeigen, kurz innehalten, dann klappt die linke Hälfte samt Deckel auf.
+    LaunchedEffect(Unit) {
+        if (!opening && !arriving) return@LaunchedEffect
+        val close = frontClose
+        if (arriving && flight != null) {
+            // Landeplatz: das zugeklappte Buch oder gleich die erste Seite (bzw. der Deckel).
+            val kind = when {
+                coverFirst -> BookFlight.Landing.COVER
+                opening -> BookFlight.Landing.BOARD
+                else -> BookFlight.Landing.PAGE
+            }
+            flight.landAt(kind) { landing.rect(closedFront = opening) }
+        }
+        withTimeoutOrNull(OPEN_WAIT_MS) {
+            snapshotFlow {
+                deskReady && if (close != null) {
+                    close.ready && (close.right < 0 || faces[close.right] != null)
+                } else {
+                    landing.firstDrawn
+                }
+            }.first { it }
+        }
+        if (arriving && flight != null && bookId != null) {
+            // Unter dem gelandeten Buch liegt jetzt das echte; das fliegende blendet aus.
+            snapshotFlow { flight.landed || !flight.arriving(bookId) }.first { it }
+            appear.snapTo(1f)
+            flight.release()
+        } else {
+            appear.animateTo(1f, tween(OPEN_APPEAR_MS))
+        }
+        if (!opening) return@LaunchedEffect
+        delay(OPEN_PAUSE_MS)
+        sound?.playCover()
+        front.animateTo(0f, tween(FRONT_OPEN_MS, easing = FastOutSlowInEasing))
+        frontClose = null
+        opening = false
+    }
     // Blick beim Zuklappen: Am Ende schwenkt er mit dem hinteren Deckel nach links. Auf den
     // Vorderdeckel schwenkt er von einer linken Seite nach rechts, von einer rechten kurz nach links.
     val camera = remember {
@@ -442,9 +535,16 @@ private fun PagedReader(
      * wird kleiner und verschwindet wie am Ende des Buchs.
      */
     fun closeBook() {
+        // Geht man zurück, während sich das Buch noch öffnet, gleich zurück in die Bibliothek.
+        if (opening || appear.value < 1f) {
+            if (bookId != null && flight?.arriving(bookId) == true) flight.abort()
+            currentOnBack()
+            return
+        }
         if (frontClose != null || closing.isRunning) return
         val current = pagerState.currentPage
-        if (!spread || current == backCover) {
+        // Mit „Animationen entfernen“ klappt nichts zu, es geht gleich zurück.
+        if (!spread || current == backCover || reducedMotion) {
             currentOnBack()
             return
         }
@@ -452,15 +552,8 @@ private fun PagedReader(
         // Bei geschlossenem Buch (nur der Deckel) gibt es nichts zuzuklappen.
         val closed = coverFirst && current == 0
         if (!closed) {
-            val leftPage = pageSide(current, spread = true, coverFirst) == PageSide.LEFT
-            frontFromLeft = leftPage
-            frontClose = if (leftPage) {
-                FrontClose(left = current, right = if (current + 1 < pagerState.pageCount) current + 1 else -1) { front.value }
-            } else {
-                val before = current - 1
-                val left = if (before >= 0 && pageSide(before, spread = true, coverFirst) == PageSide.LEFT) before else -1
-                FrontClose(left = left, right = current) { front.value }
-            }
+            frontFromLeft = pageSide(current, spread = true, coverFirst) == PageSide.LEFT
+            frontClose = frontCloseAt(current)
         }
         scope.launch {
             if (!closed) {
@@ -468,7 +561,14 @@ private fun PagedReader(
                 front.animateTo(1f, tween(FRONT_CLOSE_MS, easing = FastOutSlowInEasing))
                 delay(FRONT_PAUSE_MS)
             }
-            closing.animateTo(1f, tween(END_CLOSE_MS, easing = FastOutSlowInEasing))
+            // Das zugeklappte Buch fliegt zurück an seinen Platz im Regal (siehe [BookFlight]).
+            val from = landing.rect(closedFront = !closed)
+            val kind = if (coverFirst) BookFlight.Landing.COVER else BookFlight.Landing.BOARD
+            if (from != null && bookId != null && !reducedMotion && flight?.flyBack(bookId, from, kind, darkTheme) == true) {
+                flownAway = true
+            } else {
+                closing.animateTo(1f, tween(END_CLOSE_MS, easing = FastOutSlowInEasing))
+            }
             currentOnBack()
         }
     }
@@ -512,24 +612,53 @@ private fun PagedReader(
     // Sie liegen um das Buch herum, nie darunter; dafür melden die Seiten, wo sie liegen.
     val places = remember { BookPlaces() }
     // Beim Zuschlagen bleibt alles auf dem Tisch liegen, während das Buch kleiner wird.
-    val closed by remember { derivedStateOf { shut.value > 0f || front.value > 0f || closing.value > 0f } }
+    val closed by remember { derivedStateOf { !opening && (shut.value > 0f || front.value > 0f || closing.value > 0f) } }
+    // Seite, auf der das Blättern begann: Dort lag der Pager zuletzt still. Nicht settledPage, das
+    // springt schon beim Loslassen des Fingers aufs Ziel, mitten im Umblättern; dann hielte das Buch
+    // den Rest für ein Zurückblättern und der Blick spränge auf die linke Seite.
+    var restingPage by remember(pagerState) { mutableIntStateOf(pagerState.currentPage) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { if (pagerState.isScrollInProgress) null else pagerState.currentPage }
+            .collect { page -> if (page != null) restingPage = page }
+    }
+    val turnFrom = remember(pagerState) { { restingPage } }
+    // Aufgeschlagenes Buch mit Umblättern: Das Buch liegt still, der Blick wandert (siehe [OpenBook]).
+    val openBook = if (spread && bookPages) {
+        remember(pagerState, coverFirst, backCover) {
+            OpenBook(
+                coverFirst = coverFirst,
+                backCover = backCover,
+                position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                from = turnFrom,
+            )
+        }
+    } else null
     val lastPlace = remember { arrayOfNulls<BookPlace>(1) }
     val place = if (closed) lastPlace[0] else (if (spread) places.near(pagerState.settledPage) else null).also { lastPlace[0] = it }
     val desk = rememberDesk(area.width, area.height, dark, objects = spread, place = place)
+    LaunchedEffect(desk) { if (desk != null) deskReady = true }
     val deskShown by animateFloatAsState(if (desk != null) 1f else 0f, tween(450), label = "desk")
+    // Welcher Teil des Tischs zu sehen ist (siehe [readerDesk]).
+    val view = remember(openBook, spread, coverFirst, backCover) {
+        {
+            val view = openBook?.let { 1f - it.camera() } ?: deskView(
+                pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                spread,
+                coverFirst,
+                glance = false,
+                backCover = backCover,
+            )
+            view - camera()
+        }
+    }
+    // Abends brennt hinter dem Buch eine Kerze: Ihr Licht flackert über Tisch und Seiten.
+    val candle = desk?.takeIf { it.wick != null }
+    val candleTime = rememberCandleTime(burning = candle != null)
     Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { area = it }
-            .readerDesk(dark, desk, { deskShown }) {
-                deskView(
-                    pagerState.currentPage + pagerState.currentPageOffsetFraction,
-                    spread,
-                    coverFirst,
-                    glance = coverFirst && bookPages,
-                    backCover = backCover,
-                ) - camera()
-            }
+            .readerDesk(dark, desk, { deskShown }, candleTime, view)
     ) {
         // Wo greift der Finger die Seite? Danach richtet sich die Faltung beim Umblättern.
         // Wird nur beobachtet, nicht verbraucht – Wischen und Tippen funktionieren normal.
@@ -538,8 +667,9 @@ private fun PagedReader(
 
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 1,
-            userScrollEnabled = !closed,
+            // Beim Umblättern liegt unter dem Blatt schon die übernächste Seite.
+            beyondViewportPageCount = if (openBook != null) 2 else 1,
+            userScrollEnabled = !closed && !opening,
             key = { it },
             modifier = Modifier
                 .fillMaxSize()
@@ -550,7 +680,14 @@ private fun PagedReader(
                     val scale = 1f - 0.94f * c
                     scaleX = scale
                     scaleY = scale
-                    alpha = 1f - ((c - 0.7f) / 0.3f).coerceIn(0f, 1f)
+                    alpha = if (flownAway) 0f else appear.value * (1f - ((c - 0.7f) / 0.3f).coerceIn(0f, 1f))
+                    // Für den Kerzenschein, der nur auf den Seiten liegen soll (SrcAtop).
+                    if (candle != null) compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    val flame = candle?.flameOnScreen(size.width, view()) ?: return@drawWithContent
+                    drawRect(candleShade(flame, CANDLE_REACH * size.width), blendMode = BlendMode.SrcAtop)
                 }
                 .onGloballyPositioned { pagerTop[0] = it.positionInRoot().y }
                 .pointerInput(Unit) {
@@ -572,6 +709,10 @@ private fun PagedReader(
                 LocalBookShut provides shutState,
                 LocalBookCamera provides camera,
                 LocalBookClose provides frontClose,
+                LocalOpenBook provides openBook,
+                LocalTurnFrom provides turnFrom,
+                LocalBookFaces provides faces,
+                LocalBookLanding provides landing,
             ) {
                 pageContent(
                     page,
@@ -579,8 +720,8 @@ private fun PagedReader(
                     { grabRootY },
                     { x, width ->
                         when {
-                            // Beim Zuklappen nicht mehr blättern.
-                            closed -> Unit
+                            // Beim Auf- und Zuklappen nicht blättern.
+                            closed || opening -> Unit
                             x < width * 0.25f -> turnBy(-1)
                             x > width * 0.75f -> turnBy(+1)
                             else -> barsVisible = !barsVisible
@@ -588,6 +729,17 @@ private fun PagedReader(
                     },
                 )
             }
+        }
+
+        if (candle != null) {
+            Spacer(
+                Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val flame = candle.flameOnScreen(size.width, view()) ?: return@drawBehind
+                        drawCandleFlicker(flame, CANDLE_REACH * size.width, candleTime())
+                    }
+            )
         }
 
         AnimatedVisibility(
@@ -768,6 +920,24 @@ private const val TAP_TURN_COVER_MS = 1000
 /** So lange sieht man die Innenseite des hinteren Deckels, bevor er zuklappt (issue #50). */
 private const val END_SHUT_DELAY_MS = 450L
 
+/** Höchstens so lange wartet das geschlossene Buch beim Öffnen auf seine Bilder. */
+private const val OPEN_WAIT_MS = 2500L
+
+/** Das Buch, das der Reader zeigt (für den Flug zwischen Regal und Tisch, siehe [BookFlight]). */
+private val LocalReaderBook = staticCompositionLocalOf<String?> { null }
+
+/** Wie weit der Kerzenschein reicht, in Bildschirmbreiten. */
+private const val CANDLE_REACH = 1.5f
+
+/** So schnell erscheint das geschlossene Buch beim Öffnen. */
+private const val OPEN_APPEAR_MS = 250
+
+/** So lange liegt es geschlossen da, bevor es sich an der Lesestelle aufschlägt. */
+private const val OPEN_PAUSE_MS = 450L
+
+/** So lange schlägt es sich auf. */
+private const val FRONT_OPEN_MS = 1200
+
 /** So lange klappt das Buch beim Zurückgehen auf den Vorderdeckel zu. */
 private const val FRONT_CLOSE_MS = 1100
 
@@ -787,5 +957,5 @@ private const val END_CLOSE_MS = 900
  * Lesen wie in einem aufgeschlagenen Buch (Ansicht "Altes Buch"): Dann liegen immer eine
  * linke und eine rechte Seite nebeneinander (siehe [curlsAfter]).
  */
-private val AppSettings.spread: Boolean
+internal val AppSettings.spread: Boolean
     get() = view == ReadingView.OLD_BOOK

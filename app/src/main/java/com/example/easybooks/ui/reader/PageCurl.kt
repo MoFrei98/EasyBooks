@@ -62,6 +62,8 @@ internal object PageCurl {
      * @param grab Höhe, an der der sichtbare Teil gegriffen wird (0 = oben, 1 = unten)
      * @param visibleTop Oberkante des sichtbaren Teils auf der Seite (in Pixeln der Seite)
      * @param visibleBottom Unterkante des sichtbaren Teils auf der Seite
+     * @param backward Zurückblättern: Das Blatt liegt links und wird am freien Rand gegriffen. Dann
+     *   eilt der freie Rand nach rechts voraus, statt der Vorwärtsbewegung rückwärts zu folgen.
      */
     fun project(
         width: Float,
@@ -72,6 +74,7 @@ internal object PageCurl {
         visibleBottom: Float = height,
         cols: Int = COLS,
         rows: Int = ROWS,
+        backward: Boolean = false,
     ): Mesh {
         val mesh = Mesh(cols, rows)
         val step = width / cols
@@ -86,8 +89,10 @@ internal object PageCurl {
         val g = grab.coerceIn(0f, 1f)
         val corner = if (g < 0.5f) 0f else 1f
         val cornerWeight = smoothstep(0.08f, 0.38f, abs(g - 0.5f))
+        // Fortschritt in Bewegungsrichtung: vorwärts von rechts nach links, zurück umgekehrt.
+        val moved = if (backward) 1f - progress else progress
         // Zum Ende des Umblätterns richtet sich die Seite gerade aus.
-        val tilt = TILT * cornerWeight * (1f - progress).let { it * it * (3f - 2f * it) }
+        val tilt = TILT * cornerWeight * (1f - moved).let { it * it * (3f - 2f * it) }
 
         val thetas = FloatArray(cols)
         for (row in 0..rows) {
@@ -99,8 +104,9 @@ internal object PageCurl {
             for (col in 0 until cols) {
                 // Position entlang der Seite: 0 = Buchrücken, 1 = freier Rand.
                 val s = (col + 0.5f) / cols - lag
-                val t = (progress * (1f + CURL_SPREAD) - CURL_SPREAD * (1f - s)).coerceIn(0f, 1f)
-                thetas[col] = (PI * (t * t * (3f - 2f * t))).toFloat()
+                val t = (moved * (1f + CURL_SPREAD) - CURL_SPREAD * (1f - s)).coerceIn(0f, 1f)
+                val turned = (PI * (t * t * (3f - 2f * t))).toFloat()
+                thetas[col] = if (backward) PI.toFloat() - turned else turned
             }
             var x = 0f
             var z = 0f
@@ -143,6 +149,10 @@ private val plainPaint = Paint(Paint.ANTI_ALIAS_FLAG)
  * @param grab Griffhöhe im sichtbaren Teil der Seite (0 = oben, 1 = unten)
  * @param visibleTop Oberkante des sichtbaren Teils auf der Seite
  * @param visibleBottom Unterkante des sichtbaren Teils auf der Seite
+ * @param backBitmap Rückseite des Blatts: altes Papier, durch das die Schrift scheint, oder im
+ *   aufgeschlagenen Buch die nächste Seite ([backMirrored], damit sie umgeschlagen richtig herum
+ *   liegt; mit ihrem Farbfilter [backColorFilter])
+ * @param frayed Ausgefranstes Papier: keine feine Kante am freien Rand, die Fransen sind die Kante
  */
 internal fun DrawScope.drawCurledPage(
     progress: Float,
@@ -154,9 +164,13 @@ internal fun DrawScope.drawCurledPage(
     paperColor: Color,
     shadowColor: Color,
     backBitmap: ImageBitmap? = null,
+    backMirrored: Boolean = false,
+    backColorFilter: ColorFilter? = null,
+    frayed: Boolean = backBitmap != null,
+    backward: Boolean = false,
 ) {
     val p = progress.coerceIn(0f, 1f)
-    val mesh = PageCurl.project(size.width, size.height, p, grab, visibleTop, visibleBottom)
+    val mesh = PageCurl.project(size.width, size.height, p, grab, visibleTop, visibleBottom, backward = backward)
     val cols = mesh.cols
     val rows = mesh.rows
     val lift = sin(PI * p).toFloat().coerceAtLeast(0f)
@@ -202,7 +216,7 @@ internal fun DrawScope.drawCurledPage(
         // 3. Rückseite (und Vorderseite, solange noch kein Bild da ist) als Papier. Bei altem
         //    Papier liegt eine eigene Rückseite als Textur darauf, mit denselben Fransen.
         val textured = backBitmap != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        val back = if (textured) TexturedTriangles(backBitmap!!.asAndroidBitmap()) else null
+        val back = if (textured) TexturedTriangles(backBitmap!!.asAndroidBitmap(), backMirrored, backColorFilter) else null
         val paper = Triangles()
         for (row in 0 until rows) {
             for (col in 0 until cols) {
@@ -237,7 +251,7 @@ internal fun DrawScope.drawCurledPage(
 
     // 4. Feine Kante am freien Rand, damit sich die Seite vom Hintergrund abhebt
     //    (bei ausgefranstem Papier nicht: Die Fransen sind die Kante).
-    if (backBitmap != null) return
+    if (frayed) return
     val edge = Path()
     for (row in 0..rows) {
         val i = mesh.index(cols, row)
@@ -268,8 +282,13 @@ private fun Color.shaded(light: Float) = Color(red * light, green * light, blue 
 
 /**
  * Dreiecke mit einer Textur (Rückseite des Blatts), je Eckpunkt schattiert. Nur ab Android 10.
+ * [mirrored]: Die Textur liegt seitenverkehrt, damit sie auf dem umgeschlagenen Blatt richtig herum steht.
  */
-private class TexturedTriangles(private val texture: android.graphics.Bitmap) {
+private class TexturedTriangles(
+    private val texture: android.graphics.Bitmap,
+    private val mirrored: Boolean = false,
+    private val colorFilter: ColorFilter? = null,
+) {
     private val points = ArrayList<Float>()
     private val texs = ArrayList<Float>()
     private val colors = ArrayList<Int>()
@@ -280,7 +299,8 @@ private class TexturedTriangles(private val texture: android.graphics.Bitmap) {
             val i = mesh.index(cs[k], rs[k])
             points += mesh.x[i]
             points += mesh.y[i]
-            texs += cs[k] / cols.toFloat() * texture.width
+            val u = cs[k] / cols.toFloat()
+            texs += (if (mirrored) 1f - u else u) * texture.width
             texs += rs[k] / rows.toFloat() * texture.height
             colors += light[k]
         }
@@ -294,6 +314,7 @@ private class TexturedTriangles(private val texture: android.graphics.Bitmap) {
             shader = android.graphics.BitmapShader(
                 texture, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP,
             )
+            this.colorFilter = this@TexturedTriangles.colorFilter?.asAndroidColorFilter()
         }
         canvas.drawVertices(
             Canvas.VertexMode.TRIANGLES, points.size, points.toFloatArray(), 0,
