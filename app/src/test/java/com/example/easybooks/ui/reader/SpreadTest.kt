@@ -38,12 +38,39 @@ class SpreadTest {
     }
 
     @Test
-    fun `book stays when the hard cover opens`() {
-        val turning = bookSpine(1, PageSide.LEFT, PageTurn.CURL, coverBefore = true) { -0.5f }
-        assertEquals(1f, turning(), 0f)
-        val normal = bookSpine(3, PageSide.LEFT, PageTurn.CURL, coverBefore = false) { -0.5f }
-        assertEquals(0.5f, normal(), 1e-4f)
-        assertEquals(0f, bookSpine(2, PageSide.RIGHT, PageTurn.CURL, coverBefore = false) { 0.5f }(), 0f)
+    fun `only left pages move the spine while turning`() {
+        val turning = bookSpine(PageSide.LEFT, PageTurn.CURL) { -0.5f }
+        assertEquals(0.5f, turning(), 1e-4f)
+        assertEquals(0f, bookSpine(PageSide.RIGHT, PageTurn.CURL) { 0.5f }(), 0f)
+        assertEquals(1f, bookSpine(PageSide.LEFT, PageTurn.SLIDE) { -0.5f }(), 0f)
+    }
+
+    @Test
+    fun `with a hard cover page 1 lies right under it`() {
+        // Deckel rechts, dann links seine Innenseite und rechts gleich Seite 1 (Index 1).
+        assertEquals(
+            listOf(PageSide.RIGHT, PageSide.RIGHT, PageSide.LEFT, PageSide.RIGHT, PageSide.LEFT),
+            (0..4).map { pageSide(it, spread = true, coverFirst = true) },
+        )
+        // Umgeblättert wird der Deckel und danach jede rechte Seite.
+        assertEquals(
+            listOf(true, true, false, true, false),
+            (0..4).map { curlsAfter(it, spread = true, coverFirst = true) },
+        )
+    }
+
+    @Test
+    fun `desk glances left while the cover opens and ends on page 1`() {
+        // Vor und nach dem Aufklappen liegt der Blick rechts.
+        assertEquals(1f, deskView(0f, spread = true, coverFirst = true), 0f)
+        assertEquals(1f, deskView(1f, spread = true, coverFirst = true), 0f)
+        assertEquals(1f, deskView(0.9999f, spread = true, coverFirst = true), 1e-3f)
+        // Dazwischen schaut er nach links, wo sich der Deckel hinlegt.
+        assertTrue(deskView(0.65f, spread = true, coverFirst = true) < 0.5f)
+        // Ohne Schwenk (Seiten gleiten) bleibt er rechts; danach wie gewohnt: Seite 2 links.
+        assertEquals(1f, deskView(0.5f, spread = true, coverFirst = true, glance = false), 0f)
+        assertEquals(0f, deskView(2f, spread = true, coverFirst = true), 0f)
+        assertEquals(0.5f, deskView(2.5f, spread = true, coverFirst = true), 1e-5f)
     }
 
     @Test

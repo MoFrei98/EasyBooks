@@ -9,8 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -18,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -121,9 +120,9 @@ private fun EasyBooksNavigation(
                 onOpenBook = { navController.navigate(Routes.reader(it)) },
                 onChooseLibraryFolder = chooseLibraryFolder,
                 topBarActions = {
-                    ThemeToggleButton(onToggle = toggleDark)
+                    ThemeToggleButton(onToggle = toggleDark, sound = settings.pageTurnSound)
                     IconButton(onClick = openSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
+                        Icon(painterResource(R.drawable.ic_quill_paper), contentDescription = stringResource(R.string.settings))
                     }
                 },
             )

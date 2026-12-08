@@ -37,7 +37,8 @@ internal object Scenes {
 
     /** Bücherwand der Bibliothek. */
     fun library(width: Int, height: Int, density: Float, dark: Boolean): Bitmap =
-        render(width, height, blur = 2) { c ->
+        // Nur leicht unscharf, damit die Bücherwand gut zu erkennen bleibt.
+        render(width, height, blur = 1) { c ->
             val w = width.toFloat()
             val h = height.toFloat()
             c.bookshelfWall(0f, 0f, w, h, density, scale = 1f, random = Random(7))

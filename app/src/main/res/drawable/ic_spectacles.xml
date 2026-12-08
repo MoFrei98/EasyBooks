@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Suche: runde Lesebrille mit Bügeln und Glanz auf den Gläsern. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Fassung: zwei Ringe -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M6.3,8.6a4.6,4.6 0,1 1,0 9.2a4.6,4.6 0,1 1,0 -9.2z M6.3,10.2a3,3 0,1 0,0 6a3,3 0,1 0,0 -6z M17.7,8.6a4.6,4.6 0,1 1,0 9.2a4.6,4.6 0,1 1,0 -9.2z M17.7,10.2a3,3 0,1 0,0 6a3,3 0,1 0,0 -6z" />
+    <!-- Steg -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M10.6,11.9C11.3,10.7 12.7,10.7 13.4,11.9" />
+    <!-- Bügel -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M1.9,12.2L1.1,8.4M22.1,12.2L22.9,8.4" />
+    <!-- Glanz auf den Gläsern -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1"
+        android:strokeLineCap="round"
+        android:pathData="M4.5,13.6C4.5,12.4 5.2,11.6 6.2,11.4M15.9,13.6C15.9,12.4 16.6,11.6 17.6,11.4" />
+</vector>

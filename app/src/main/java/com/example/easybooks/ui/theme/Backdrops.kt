@@ -116,7 +116,7 @@ private fun DrawScope.drawSceneGround(scene: Scene, dark: Boolean) {
 
 /** Schleier über der Szene: In der Bibliothek liegt der Text direkt darauf, er muss gut lesbar sein. */
 private fun sceneVeil(scene: Scene, dark: Boolean): Color = when (scene) {
-    Scene.LIBRARY -> if (dark) Palette.Night.copy(alpha = 0.55f) else Palette.Parchment.copy(alpha = 0.6f)
+    Scene.LIBRARY -> if (dark) Palette.Night.copy(alpha = 0.4f) else Palette.Parchment.copy(alpha = 0.5f)
     Scene.STUDY -> if (dark) Palette.Night.copy(alpha = 0.25f) else Color.Transparent
 }
 

@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -196,7 +195,7 @@ fun LibraryScreen(
                     },
                     actions = {
                         IconButton(onClick = vm::openSearch) {
-                            Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
+                            Icon(painterResource(R.drawable.ic_spectacles), contentDescription = stringResource(R.string.search))
                         }
                         topBarActions()
                         LibraryMenu(
@@ -497,7 +496,7 @@ private fun NoResults(text: String, action: String? = null, onAction: () -> Unit
     ) {
         Spacer(Modifier.height(80.dp))
         Icon(
-            Icons.Filled.Search,
+            painterResource(R.drawable.ic_spectacles),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(56.dp),

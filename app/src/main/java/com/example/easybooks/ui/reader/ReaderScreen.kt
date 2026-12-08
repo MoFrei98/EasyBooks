@@ -32,7 +32,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -145,9 +145,9 @@ private fun Reader(
     onToggleDark: () -> Unit,
 ) {
     val actions: @Composable RowScope.() -> Unit = {
-        ThemeToggleButton(onToggle = onToggleDark)
+        ThemeToggleButton(onToggle = onToggleDark, sound = settings.pageTurnSound)
         IconButton(onClick = onOpenSettings) {
-            Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
+            Icon(painterResource(R.drawable.ic_quill_paper), contentDescription = stringResource(R.string.settings))
         }
     }
     if (settings.pageSize == ZoomMode.CLOSE) {
@@ -155,8 +155,10 @@ private fun Reader(
     } else {
         // Startseite nur beim Betreten festlegen, nicht bei jedem Umblättern neu.
         val initialPage = remember { vm.position.page }
-        // Ist die erste Seite ein Bild, ist sie im alten Buch der feste Deckel (eigenes Geräusch).
-        val coverFirst by produceState(false, vm) { value = vm.isImagePage(0) }
+        // Ist die erste Seite ein Bild, ist sie im alten Buch der feste Deckel. Davon hängt ab, ob eine
+        // Seite links oder rechts liegt; deshalb erst blättern, wenn das feststeht.
+        val coverFirst = produceState<Boolean?>(null, vm) { value = vm.isImagePage(0) }.value
+            ?: if (settings.spread) return else false
         PagedReader(
             title = ready.title,
             settings = settings,
@@ -176,6 +178,7 @@ private fun Reader(
                 zoom = settings.pageSize,
                 pageTurn = settings.pageTurn,
                 spread = settings.spread,
+                coverFirst = coverFirst,
                 // Im Dark Mode werden die Seiten immer abgedunkelt.
                 darkPages = LocalDarkTheme.current,
                 pageOffset = pageOffset,
@@ -359,7 +362,7 @@ private fun PagedReader(
 
     // Seite, für die das Geräusch zuletzt gespielt wurde (verhindert doppeltes Rascheln).
     val soundedPage = remember { IntArray(1) { -1 } }
-    LaunchedEffect(pagerState, sound, bookPages, spread) {
+    LaunchedEffect(pagerState, sound, bookPages, spread, coverFirst) {
         if (sound == null) return@LaunchedEffect
         snapshotFlow { pagerState.currentPage to pagerState.settledPage }.collect { (current, settled) ->
             when {
@@ -371,7 +374,7 @@ private fun PagedReader(
                     val transition = min(current, settled)
                     when {
                         spread && coverFirst && transition == 0 -> sound.playCover()
-                        curlsAfter(transition, spread) -> sound.play(bookPages)
+                        curlsAfter(transition, spread, coverFirst) -> sound.play(bookPages)
                     }
                 }
             }
@@ -388,7 +391,7 @@ private fun PagedReader(
         if (target == base) return
         soundedPage[0] = target
         // Bei Doppelseiten wird nur nach einer rechten Seite umgeblättert, sonst gleiten die Seiten.
-        val turnsLeaf = bookPages && curlsAfter(min(base, target), spread)
+        val turnsLeaf = bookPages && curlsAfter(min(base, target), spread, coverFirst)
         // Der feste Buchdeckel klappt langsamer auf und klingt anders.
         val opensCover = spread && coverFirst && min(base, target) == 0
         when {
@@ -423,7 +426,7 @@ private fun PagedReader(
             .fillMaxSize()
             .onSizeChanged { area = it }
             .readerDesk(dark, desk, { deskShown }) {
-                deskView(pagerState.currentPage + pagerState.currentPageOffsetFraction, spread)
+                deskView(pagerState.currentPage + pagerState.currentPageOffsetFraction, spread, coverFirst, glance = coverFirst && bookPages)
             }
     ) {
         // Wo greift der Finger die Seite? Danach richtet sich die Faltung beim Umblättern.

@@ -39,6 +39,15 @@ private const val MAX_SHEETS = 3
 /** Größte Zahl der Blattlagen im Buchblock unter einer Seite im aufgeschlagenen Buch. */
 private const val MAX_BLOCK_LAYERS = 7
 
+/** Abstand der Blattlagen im Buchblock. */
+private val BlockStep = 1.4.dp
+
+/**
+ * So weit stehen Einband und Buchblock des aufgeschlagenen Buchs außen, oben und unten über die
+ * Seite hinaus. Der feste Buchdeckel ist genauso groß (issue #46).
+ */
+internal val BindingOverhang = BlockStep * MAX_BLOCK_LAYERS + 5.dp
+
 /** Lage einer Seite im aufgeschlagenen Buch. */
 internal enum class PageSide {
     /** Einzelne Seite: Blattkanten links und rechts, Bundsteg links. */
@@ -248,9 +257,8 @@ private fun DrawScope.drawSheetEdges(colors: ReaderColors, left: Int, right: Int
 private fun DrawScope.drawOpenBook(colors: ReaderColors, spine: Float, layers: Int, dark: Boolean) {
     val w = size.width
     val h = size.height
-    val step = 1.4.dp.toPx()
-    val overhang = 5.dp.toPx()
-    val cover = MAX_BLOCK_LAYERS * step + overhang
+    val step = BlockStep.toPx()
+    val cover = BindingOverhang.toPx()
     val shadowStep = 1.6.dp.toPx()
     // Wie weit das Buch links und rechts übersteht (1 = ganz, 0 = bündig am Bundsteg).
     val outLeft = spine
