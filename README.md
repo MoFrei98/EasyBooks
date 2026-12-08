@@ -25,20 +25,27 @@
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/library.png" height="400" alt="Library with wooden shelves and leather-bound books">
+  <img src="docs/screenshots/library.png" height="400" alt="Library in front of a softly blurred wall of books">
+  &nbsp;
+  <img src="docs/screenshots/reading.png" height="400" alt="An open book on the desk, with an inkwell, a quill and a sealed letter">
   &nbsp;
   <img src="docs/screenshots/page-turn.png" height="400" alt="Turning an aged page">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" height="400" alt="Settings at a desk in the library, with a green banker's lamp">
   &nbsp;
   <img src="docs/screenshots/large-text.png" height="400" alt="Large print on aged paper">
   &nbsp;
   <img src="docs/screenshots/dark-mode.png" height="400" alt="Dark mode: the library by night">
 </p>
 
-<p align="center"><sub>Android: library, page turn, large print and dark mode · The app is in German</sub></p>
+<p align="center"><sub>Android: library, reading at the desk, page turn, settings, large print and dark mode · The app is in German</sub></p>
 
 ## Features
 
-- **Looks like an old library** (Android): folders are wooden shelves and books are bound in leather with brass corners. In the view *Altes Buch* (old book, the default) an open book lies on the table: aged paper with slightly frayed edges, from a left page to the right one your eyes just move on, and only after a right page you turn the leaf. If the first page is a picture, it becomes the hard cover, which swings open and lands with a soft thud. Prefer it plain? Choose the view *Slideshow*. The iPhone app keeps its plain look.
+- **Looks like an old library** (Android): folders are wooden shelves and books are bound in leather with brass corners, in front of a softly blurred wall of books. The settings have their own screen: you stand at a desk in the library, lit by a green banker's lamp. In the view *Altes Buch* (old book, the default) an open book lies on the desk: aged paper with slightly frayed edges, from a left page to the right one your eyes just move on, and only after a right page you turn the leaf. If the first page is a picture, it becomes the hard cover, which swings open and lands with a soft thud. Prefer it plain? Choose the view *Slideshow*. The iPhone app keeps its plain look.
+- **Always know which page you're on** (Android, *Altes Buch*): a candlestick and spectacles lie to the left of the book, an inkwell with a quill and a sealed letter to the right. As you read, your view moves across the desk with you.
 - **Pages that turn like paper**, with an optional soft rustle – or a simple slideshow if you prefer.
 - **Three text sizes, nothing cut off.** *Klein* shows the whole page, *Normal* trims the white margins, and *Groß* reflows the text in large print like an e-book – even for scanned books.
 - **Your own folders.** Easy Books shows the PDFs in a folder on your device, with subfolders as shelves. Sorting a book into a folder moves the file.
