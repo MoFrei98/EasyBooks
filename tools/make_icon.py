@@ -70,7 +70,8 @@ def text_path(text, box, overlap=0.0):
 
 # ------------------------------------------------------------------ Buch (200 x 200)
 
-MONOGRAM = text_path("EB", (75, 60, 62, 78), overlap=0.38)
+# Etwas rechts der Mitte, weil links das Lesebändchen liegt.
+MONOGRAM = text_path("EB", (79, 60, 62, 78), overlap=0.38)
 
 CORNER = "M0,0H37Q34,7 27,8.5Q20,9.5 17.5,14Q13,16 10.5,21Q8.5,28 8,37Q4,36 0,39Z"
 CORNER_SHINE = "M4,4H24Q19,6 15,10Q10,13 8,18Q6,21 4,23"
@@ -93,12 +94,13 @@ BOOK = [
     (rect(68, 45, 80, 114, 2), None, "#D9B562", 2.6),
     ("M73.5,50.5h69v103h-69z", None, "#C9A55A", 0.9),
     (MONOGRAM, GOLD, "#5A4214", 0.6),
-    ("M86,143H130", None, "#C9A55A", 1.2),
+    ("M90,143H134", None, "#C9A55A", 1.2),
 ]
 CORNERS = [(58, 34, 0.6, 0.6), (158, 34, -0.6, 0.6), (58, 170, 0.6, -0.6), (158, 170, -0.6, -0.6)]
+# Das Lesebändchen ist oben am Buchrücken befestigt und liegt deshalb links am Rücken.
 RIBBON = [
-    ("M141,30h12v152l-6,-7 -6,7z", "#9A2E20", None, 0),
-    ("M143,30v146", None, "#B3C2493A", 1.1),
+    ("M63,30h12v152l-6,-7 -6,7z", "#9A2E20", None, 0),
+    ("M65,30v146", None, "#B3C2493A", 1.1),
 ]
 
 # ------------------------------------------------------------------ Android
@@ -166,7 +168,7 @@ def monochrome():
     out += vd_path(rect(61.5, 37.5, 93, 129, 2.5), None, white, 7)
     out += vd_path("M70,47h76v110h-76z", None, white, 2.6)
     out += vd_path(MONOGRAM, white, None, 0)
-    out += vd_path("M141,30h12v152l-6,-7 -6,7z", white, None, 0)
+    out += vd_path(RIBBON[0][0], white, None, 0)
     return out + "    </group>\n</vector>\n"
 
 
