@@ -79,6 +79,8 @@ private const val REFLOW_SEED = 50021
  * @param grabRootY Höhe, an der der Finger zuletzt aufgesetzt hat (Bildschirmkoordinaten, NaN = unbekannt).
  *   Beim Umblättern hebt sich die Seite zuerst an dieser Stelle.
  * @param onTap Tippen mit x-Position und Breite der Fläche (für die Blätter-Zonen).
+ * @param backCover Diese Seite ([page]) liegt nach der letzten: die Innenseite des hinteren Deckels,
+ *   so groß wie die Seite davor (issue #50).
  */
 @Composable
 internal fun PageView(
@@ -94,17 +96,22 @@ internal fun PageView(
     grabRootY: () -> Float,
     onTap: (x: Float, width: Float) -> Unit,
     modifier: Modifier = Modifier,
+    backCover: Boolean = false,
 ) {
-    val side = pageSide(page, spread, coverFirst)
-    PageBox(page, pageTurn, spread, coverFirst, side, pageOffset, onTap, modifier) {
-        val pageSize by produceState<Size?>(null, page) { value = vm.pageSize(page) }
+    // Der hintere Deckel liegt immer rechts und richtet seine Größe nach der letzten Seite.
+    val source = if (backCover) page - 1 else page
+    val side = if (backCover) PageSide.RIGHT else pageSide(page, spread, coverFirst)
+    val shutting = rememberShutting(backCover)
+    val flipping = rememberFlipping(page)
+    PageBox(page, pageTurn, spread, coverFirst, side, pageOffset, onTap, modifier.onTopWhile(shutting || flipping)) {
+        val pageSize by produceState<Size?>(null, source) { value = vm.pageSize(source) }
         // "Normal": Ränder ganz weg, der Text füllt die Breite. ("Groß" wird neu umbrochen und
         // läuft über ReflowPageView.) Im aufgeschlagenen Buch sind alle Blätter gleich groß.
         suspend fun cropOf(p: Int) = when (zoom) {
             ZoomMode.WIDE -> Crop.FULL
             ZoomMode.NORMAL, ZoomMode.CLOSE -> vm.pageCrop(p, tight = true, sameSize = spread)
         }
-        val crop = rememberResult(page, zoom, spread) { cropOf(page) }
+        val crop = rememberResult(source, zoom, spread) { cropOf(source) }
         // Seitengröße der PDF in Punkten. Bewusst nicht "size" genannt: In den Zeichen-
         // Lambdas meint "size" die Fläche in Pixeln (DrawScope.size).
         val pdfSize = pageSize
@@ -114,11 +121,15 @@ internal fun PageView(
         val aspect = (pdfSize.height * crop.height) / (pdfSize.width * crop.width)
         val aged = LocalReaderColors.current.aged
         // Im Dark Mode und auf altem Papier erst wissen, ob es eine Bildseite ist, damit nichts aufblitzt.
-        val imagePage = if (darkPages || aged) rememberResult(page, "image") { vm.isImagePage(page) } else false
+        val imagePage = when {
+            backCover -> true
+            darkPages || aged -> rememberResult(page, "image") { vm.isImagePage(page) }
+            else -> false
+        }
         // Ansicht "Altes Buch": Ist die erste Seite ein Bild, ist sie der feste Buchdeckel. Er ist so
         // groß wie das Buch darunter (gemessen an der nächsten Seite) und steht wie der Einband über;
         // das Titelbild wird darin eingepasst.
-        val cover = side == PageSide.RIGHT && page == 0 && imagePage == true
+        val cover = !backCover && side == PageSide.RIGHT && page == 0 && imagePage == true
         val pagesAspect = if (cover && pageCount > 1) {
             rememberResult(zoom, spread, "pages") {
                 val next = vm.pageSize(1)
@@ -148,6 +159,11 @@ internal fun PageView(
         val heightPx = with(density) { height.roundToPx() }
         val fray = with(density) { FrayDepth.toPx() }
         val bitmap = rememberResult(page, widthPx, heightPx, crop, aged, darkPages, imagePage, cover) {
+            if (backCover) {
+                return@rememberResult withContext(Dispatchers.Default) {
+                    HardCover.backInside(widthPx, heightPx, darkPages, density.density)
+                }
+            }
             val raw = vm.renderPage(page, widthPx, crop)
             when {
                 cover -> withContext(Dispatchers.Default) {
@@ -162,7 +178,24 @@ internal fun PageView(
                 else -> raw
             }
         }
-        val back = if (cover) rememberInside(bitmap, darkPages) else rememberBack(bitmap, aged && pageTurn == PageTurn.CURL, darkPages)
+        val back = when {
+            cover -> rememberInside(bitmap, darkPages)
+            backCover -> null
+            else -> rememberBack(bitmap, aged && pageTurn == PageTurn.CURL, darkPages)
+        }
+        if (shutting) {
+            ClosingBook(width, height, darkPages, blankLeft = pageSide(source, spread, coverFirst) != PageSide.LEFT)
+            return@PageBox
+        }
+        // Zurück in die Bibliothek: Das Buch klappt auf den Vorderdeckel zu (siehe [ClosingFront]).
+        val frontBoard: suspend (Int, Int) -> ImageBitmap = { boardWidth, boardHeight ->
+            val raw = if (coverFirst) vm.renderPage(0, boardWidth, cropOf(0)) else null
+            withContext(Dispatchers.Default) { HardCover.front(raw, boardWidth, boardHeight, darkPages, density.density) }
+        }
+        if (flipping && side == PageSide.LEFT) {
+            ClosingFront(width, height, side, bitmap, darkPages, frontBoard)
+            return@PageBox
+        }
 
         Sheet(
             page = page,
@@ -172,7 +205,7 @@ internal fun PageView(
             shift = maxWidth - width,
             bitmap = bitmap,
             imagePage = imagePage,
-            readFraction = if (pageCount > 1) page / (pageCount - 1f) else 0f,
+            readFraction = if (pageCount > 1) (source / (pageCount - 1f)).coerceAtMost(1f) else 0f,
             pageTurn = pageTurn,
             spread = spread,
             coverFirst = coverFirst,
@@ -184,6 +217,7 @@ internal fun PageView(
             scrollable = scrollable,
             vPadding = vPadding,
         )
+        if (flipping) ClosingFront(width, height, side, null, darkPages, frontBoard)
     }
 }
 
@@ -203,12 +237,50 @@ internal fun ReflowPageView(
     grabRootY: () -> Float,
     onTap: (x: Float, width: Float) -> Unit,
     modifier: Modifier = Modifier,
+    backCover: Boolean = false,
 ) {
     val coverFirst = layout.pages.firstOrNull()?.imageOnly == true
-    val side = pageSide(index, spread, coverFirst)
-    PageBox(index, pageTurn, spread, coverFirst, side, pageOffset, onTap, modifier) {
+    val side = if (backCover) PageSide.RIGHT else pageSide(index, spread, coverFirst)
+    val shutting = rememberShutting(backCover)
+    val flipping = rememberFlipping(index)
+    PageBox(index, pageTurn, spread, coverFirst, side, pageOffset, onTap, modifier.onTopWhile(shutting || flipping)) {
         val frame = layout.params.frame
         val density = LocalDensity.current
+        if (shutting) {
+            ClosingBook(
+                width = with(density) { frame.width.toDp() },
+                height = with(density) { frame.height.toDp() },
+                darkPages = darkPages,
+                blankLeft = pageSide(index - 1, spread, coverFirst) != PageSide.LEFT,
+            )
+            return@PageBox
+        }
+        if (backCover) {
+            // Nach der letzten Seite: die Innenseite des hinteren Deckels (issue #50).
+            val inside = rememberResult(frame.width, frame.height, darkPages) {
+                withContext(Dispatchers.Default) { HardCover.backInside(frame.width, frame.height, darkPages, density.density) }
+            }
+            Sheet(
+                page = index,
+                width = with(density) { frame.width.toDp() },
+                height = with(density) { frame.height.toDp() },
+                bitmap = inside,
+                imagePage = true,
+                readFraction = 1f,
+                pageTurn = pageTurn,
+                spread = spread,
+                coverFirst = coverFirst,
+                spine = bookSpine(side, pageTurn, pageOffset),
+                side = side,
+                back = null,
+                darkPages = darkPages,
+                pageOffset = pageOffset,
+                grabRootY = grabRootY,
+                scrollable = false,
+                vPadding = PageVPadding,
+            )
+            return@PageBox
+        }
         val fray = with(density) { FrayDepth.toPx() }
         val screenPage = layout.pages.getOrNull(index)
         val imageOnly = screenPage?.imageOnly == true
@@ -241,6 +313,17 @@ internal fun ReflowPageView(
             cover -> with(density) { frame.width.toDp() } + CoverOverhang
             else -> with(density) { (image?.dstWidth ?: frame.width.toFloat()).toDp() }
         }
+        // Zurück in die Bibliothek: Das Buch klappt auf den Vorderdeckel zu (siehe [ClosingFront]).
+        val frontBoard: suspend (Int, Int) -> ImageBitmap = { boardWidth, boardHeight ->
+            val raw = if (coverFirst) vm.renderReflowPage(layout, 0, false) else null
+            withContext(Dispatchers.Default) { HardCover.front(raw, boardWidth, boardHeight, darkPages, density.density) }
+        }
+        val pageWidth = with(density) { frame.width.toDp() }
+        val pageHeight = with(density) { frame.height.toDp() }
+        if (flipping && side == PageSide.LEFT) {
+            ClosingFront(pageWidth, pageHeight, side, bitmap, darkPages, frontBoard)
+            return@PageBox
+        }
         Sheet(
             page = index,
             // Der Buchdeckel ist so groß wie die Seiten und steht über; andere Bilder liegen in ihrer Größe.
@@ -265,6 +348,7 @@ internal fun ReflowPageView(
             scrollable = false,
             vPadding = PageVPadding,
         )
+        if (flipping) ClosingFront(pageWidth, pageHeight, side, null, darkPages, frontBoard)
     }
 }
 
@@ -283,9 +367,12 @@ private fun PageBox(
 ) {
     val currentOnTap by rememberUpdatedState(onTap)
     val curl = pageTurn == PageTurn.CURL
+    val camera = LocalBookCamera.current
     BoxWithConstraints(
         modifier
             .fillMaxSize()
+            // Beim Zuklappen schwenkt der Blick mit dem Deckel (issue #50).
+            .graphicsLayer { translationX = camera() * size.width }
             .then(if (curl) Modifier.curlTransform(page, spread, coverFirst, pageOffset) else Modifier)
             .pointerInput(Unit) {
                 detectTapGestures { offset -> currentOnTap(offset.x, size.width.toFloat()) }
@@ -471,6 +558,136 @@ internal class BookPlaces {
 internal val LocalBookPlaces = staticCompositionLocalOf<BookPlaces?> { null }
 
 /**
+ * Wie weit das Buch am Ende zugeklappt ist (0 = offen, 1 = zu; issue #50). Der hintere Deckel
+ * klappt dabei über die Seiten nach links, und der Blick schwenkt mit.
+ */
+internal val LocalBookShut = staticCompositionLocalOf<() -> Float> { { 0f } }
+
+/**
+ * Verschiebung des Blicks beim Zuklappen, in Bildschirmbreiten: > 0 schaut nach links. Die Seiten
+ * werden um so viel verschoben, der Lesetisch entgegengesetzt (siehe [deskView]).
+ */
+internal val LocalBookCamera = staticCompositionLocalOf<() -> Float> { { 0f } }
+
+/**
+ * Zuklappen auf den Vorderdeckel beim Zurückgehen in die Bibliothek: [progress] von 0 (offen) bis 1
+ * (zu). Die linke Hälfte des aufgeschlagenen Buchs ([left], Index der linken Seite oder -1) klappt
+ * samt Vorderdeckel um den Rücken über die rechte ([right]). Gibt es links keine Seite (links liegt
+ * nur die Innenseite des Deckels), klappt die rechte Seite den Deckel über sich.
+ */
+internal class FrontClose(val left: Int, val right: Int, val progress: () -> Float)
+
+internal val LocalBookClose = staticCompositionLocalOf<FrontClose?> { null }
+
+/** Zeichnet diese Seite ([page]) gerade das Zuklappen auf den Vorderdeckel? */
+@Composable
+private fun rememberFlipping(page: Int): Boolean {
+    val close = LocalBookClose.current
+    val flipping by remember(close, page) {
+        derivedStateOf {
+            close != null && close.progress() > 0f && (page == close.left || (close.left < 0 && page == close.right))
+        }
+    }
+    return flipping
+}
+
+/**
+ * Das Buch klappt auf den Vorderdeckel zu: Die linke Hälfte dreht sich als steifer Block um den
+ * Rücken nach rechts. Erst sieht man ihre oberste Seite [leftPage] (ohne sie die Innenseite des
+ * Deckels), nach der Hälfte den Deckel von außen mit dem Titelbild ([frontBoard]). [width] × [height]
+ * ist die Seite; der Deckel steht außen, oben und unten über. Eine linke Seite ([side]) zeichnet
+ * den Block rechts neben sich, am Rücken.
+ */
+@Composable
+private fun ClosingFront(
+    width: Dp,
+    height: Dp,
+    side: PageSide,
+    leftPage: ImageBitmap?,
+    darkPages: Boolean,
+    frontBoard: suspend (Int, Int) -> ImageBitmap,
+) {
+    val close = LocalBookClose.current ?: return
+    val density = LocalDensity.current
+    val shade = LocalReaderColors.current.shade
+    val overhang = CoverOverhang
+    val boardWidth = with(density) { (width + overhang).roundToPx() }
+    val boardHeight = with(density) { (height + overhang * 2).roundToPx() }
+    val overhangPx = with(density) { overhang.roundToPx() }
+    val front = rememberResult(boardWidth, boardHeight, darkPages, "front") { frontBoard(boardWidth, boardHeight) }
+    val inside = rememberResult(boardWidth, boardHeight, darkPages, leftPage) {
+        withContext(Dispatchers.Default) {
+            when {
+                side != PageSide.LEFT -> HardCover.inside(boardWidth, boardHeight, darkPages, density.density)
+                leftPage != null -> HardCover.pageOnBoard(leftPage, boardWidth, boardHeight, overhangPx, darkPages)
+                else -> null
+            }
+        }
+    }
+    Canvas(
+        Modifier
+            .size(width + overhang, height + overhang * 2)
+            .graphicsLayer { if (side == PageSide.LEFT) translationX = size.width }
+    ) {
+        drawHardCover(1f - close.progress(), front, inside, shade, darkPages)
+    }
+}
+
+/** Klappt der hintere Deckel ([backCover]) gerade zu? */
+@Composable
+private fun rememberShutting(backCover: Boolean): Boolean {
+    val shut = LocalBookShut.current
+    val shutting by remember(backCover, shut) { derivedStateOf { backCover && shut() > 0f } }
+    return shutting
+}
+
+/** Der zuklappende Deckel liegt über allen Seiten, auch über der letzten links. */
+private fun Modifier.onTopWhile(shutting: Boolean): Modifier = if (shutting) zIndex(ON_TOP) else this
+
+private const val ON_TOP = 100_000f
+
+/**
+ * Der hintere Deckel klappt zu: Er dreht sich um den Rücken nach links über die Seiten, bis man
+ * das geschlossene Buch von hinten sieht (schlichtes Leder). [width] × [height] ist die Seite;
+ * der Deckel steht wie der Einband außen, oben und unten über. Lag die letzte Seite rechts, liegt
+ * links ihre leere Rückseite ([blankLeft]).
+ */
+@Composable
+private fun ClosingBook(width: Dp, height: Dp, darkPages: Boolean, blankLeft: Boolean) {
+    val density = LocalDensity.current
+    val shut = LocalBookShut.current
+    val readerColors = LocalReaderColors.current
+    val overhang = CoverOverhang
+    val boardWidth = with(density) { (width + overhang).roundToPx() }
+    val boardHeight = with(density) { (height + overhang * 2).roundToPx() }
+    val overhangPx = with(density) { overhang.roundToPx() }
+    val boards = rememberResult(boardWidth, boardHeight, darkPages) {
+        withContext(Dispatchers.Default) {
+            HardCover.backInsideBoard(boardWidth, boardHeight, overhangPx, darkPages, density.density) to
+                HardCover.back(boardWidth, boardHeight, darkPages, density.density)
+        }
+    }
+    if (blankLeft) {
+        Paper(
+            paperColor = readerColors.paper,
+            darkPaper = darkPages,
+            readFraction = 1f,
+            dim = { 0f },
+            aged = readerColors.aged,
+            side = PageSide.LEFT,
+            spine = { 1f },
+            modifier = Modifier
+                .graphicsLayer { translationX = -size.width }
+                .size(width, height),
+        ) {}
+    }
+    Canvas(Modifier.size(width + overhang, height + overhang * 2)) {
+        val (inside, outside) = boards ?: return@Canvas
+        drawHardCover(shut(), inside, outside, readerColors.shade, darkPages)
+    }
+}
+
+/**
  * Platz der Seite im aufgeschlagenen Buch, gezählt ab dem ersten rechten Platz. Ohne festen Deckel
  * ist das die Seite selbst. Mit Deckel ([coverFirst]) liegt nach dem Aufklappen links seine
  * Innenseite mit leerem Vorsatzpapier und rechts gleich Seite 1 (Index 1); alle weiteren Seiten
@@ -528,11 +745,18 @@ internal fun curlsAfter(page: Int, spread: Boolean, coverFirst: Boolean = false)
  * links ([coverGlance]). [position] ist die Pager-Position (Seite plus Bruchteil); ohne [spread] bleibt
  * der Blick in der Mitte.
  */
-internal fun deskView(position: Float, spread: Boolean, coverFirst: Boolean = false, glance: Boolean = coverFirst): Float {
+internal fun deskView(
+    position: Float,
+    spread: Boolean,
+    coverFirst: Boolean = false,
+    glance: Boolean = coverFirst,
+    backCover: Int = -1,
+): Float {
     if (!spread) return 0.5f
     val page = floor(position).toInt()
     val t = position - page
-    fun view(p: Int) = if (pageSide(p, spread = true, coverFirst) == PageSide.LEFT) 0f else 1f
+    // Der hintere Deckel ([backCover], der Index nach der letzten Seite) liegt immer rechts.
+    fun view(p: Int) = if (p != backCover && pageSide(p, spread = true, coverFirst) == PageSide.LEFT) 0f else 1f
     val view = view(page) + (view(page + 1) - view(page)) * t
     return if (glance && page == 0) view - coverGlance(t) else view
 }

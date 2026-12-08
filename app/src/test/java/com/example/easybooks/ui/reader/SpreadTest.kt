@@ -85,6 +85,16 @@ class SpreadTest {
     }
 
     @Test
+    fun `back cover after the last page lies on the right`() {
+        // Vier Seiten ohne Deckel: Seite 4 (Index 3) liegt links, der hintere Deckel (Index 4) rechts.
+        assertEquals(0f, deskView(3f, spread = true, backCover = 4), 0f)
+        assertEquals(1f, deskView(4f, spread = true, backCover = 4), 0f)
+        assertEquals(0.5f, deskView(3.5f, spread = true, backCover = 4), 1e-5f)
+        // Liegt die letzte Seite rechts, bleibt der Blick beim Umblättern rechts.
+        assertEquals(1f, deskView(2.5f, spread = true, backCover = 3), 0f)
+    }
+
+    @Test
     fun `slideshow keeps the desk centred`() {
         assertEquals(listOf(0.5f, 0.5f, 0.5f), listOf(0f, 0.4f, 3f).map { deskView(it, spread = false) })
     }

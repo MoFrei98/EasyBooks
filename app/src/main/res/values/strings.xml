@@ -25,6 +25,8 @@
     <string name="save">Speichern</string>
     <string name="cover_description">Cover von %1$s</string>
     <string name="book_new">Neu</string>
+    <!-- Zettel am Wachssiegel gelesener Bücher (issue #50) -->
+    <string name="book_finished_seal">Beendet</string>
     <string name="more_options">Weitere Optionen</string>
     <string name="search">Suchen</string>
     <string name="search_hint">Bücher und Ordner suchen</string>
@@ -103,7 +105,7 @@
     <string name="view_slideshow_hint">Helles Papier, die Seiten gleiten zur Seite</string>
     <string name="view_old_book_hint">Ein aufgeschlagenes Buch auf dem Tisch: altes Papier, umblättern wie im Buch</string>
     <string name="settings_page_size">Schriftgröße</string>
-    <string name="page_turn_sound">Geräusche</string>
+    <string name="page_turn_sound">FX</string>
     <string name="page_turn_sound_hint">Papierrascheln beim Umblättern, Streichholz und Zischen bei der Kerze. Lautstärke über die Medienlautstärke.</string>
     <string name="done">Fertig</string>
 
