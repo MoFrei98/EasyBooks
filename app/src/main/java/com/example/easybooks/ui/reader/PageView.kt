@@ -16,12 +16,16 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -181,7 +185,7 @@ internal fun PageView(
         val back = when {
             cover -> rememberInside(bitmap, darkPages)
             backCover -> null
-            else -> rememberBack(bitmap, aged && pageTurn == PageTurn.CURL, darkPages)
+            else -> rememberBack(bitmap, aged && pageTurn == PageTurn.CURL && ownBack(page, pageCount, side, spread, coverFirst), darkPages)
         }
         if (shutting) {
             ClosingBook(width, height, darkPages, blankLeft = pageSide(source, spread, coverFirst) != PageSide.LEFT)
@@ -201,8 +205,6 @@ internal fun PageView(
             page = page,
             width = width,
             height = height,
-            spine = bookSpine(side, pageTurn, pageOffset),
-            shift = maxWidth - width,
             bitmap = bitmap,
             imagePage = imagePage,
             readFraction = if (pageCount > 1) (source / (pageCount - 1f)).coerceAtMost(1f) else 0f,
@@ -270,7 +272,6 @@ internal fun ReflowPageView(
                 pageTurn = pageTurn,
                 spread = spread,
                 coverFirst = coverFirst,
-                spine = bookSpine(side, pageTurn, pageOffset),
                 side = side,
                 back = null,
                 darkPages = darkPages,
@@ -305,7 +306,14 @@ internal fun ReflowPageView(
                 else -> raw
             }
         }
-        val back = if (cover) rememberInside(bitmap, darkPages) else rememberBack(bitmap, aged && pageTurn == PageTurn.CURL, darkPages)
+        val back = when {
+            cover -> rememberInside(bitmap, darkPages)
+            else -> rememberBack(
+                bitmap,
+                aged && pageTurn == PageTurn.CURL && ownBack(index, layout.pages.size, side, spread, coverFirst),
+                darkPages,
+            )
+        }
         // Ganzseitige Bilder (z. B. Cover) liegen in der Slideshow auf einem Blatt in ihrer eigenen Größe.
         val image = screenPage?.placements?.singleOrNull()?.takeIf { imageOnly && !fullSheet }
         val count = layout.estimatedCount
@@ -338,8 +346,6 @@ internal fun ReflowPageView(
             pageTurn = pageTurn,
             spread = spread,
             coverFirst = coverFirst,
-            spine = bookSpine(side, pageTurn, pageOffset),
-            shift = maxWidth - sheetWidth,
             side = if (cover) PageSide.COVER else side,
             back = back,
             darkPages = darkPages,
@@ -368,12 +374,19 @@ private fun PageBox(
     val currentOnTap by rememberUpdatedState(onTap)
     val curl = pageTurn == PageTurn.CURL
     val camera = LocalBookCamera.current
+    val book = LocalOpenBook.current
     BoxWithConstraints(
         modifier
             .fillMaxSize()
             // Beim Zuklappen schwenkt der Blick mit dem Deckel (issue #50).
             .graphicsLayer { translationX = camera() * size.width }
-            .then(if (curl) Modifier.curlTransform(page, spread, coverFirst, pageOffset) else Modifier)
+            .then(
+                when {
+                    book != null -> Modifier.bookTransform(page, book, rememberBookLayer(page, book))
+                    curl -> Modifier.curlTransform(page, pageOffset)
+                    else -> Modifier
+                }
+            )
             .pointerInput(Unit) {
                 detectTapGestures { offset -> currentOnTap(offset.x, size.width.toFloat()) }
             }
@@ -413,8 +426,6 @@ private fun Sheet(
     grabRootY: () -> Float,
     scrollable: Boolean,
     vPadding: Dp,
-    spine: () -> Float = { if (side == PageSide.LEFT) 1f else 0f },
-    shift: Dp = 0.dp,
 ) {
     val curl = pageTurn == PageTurn.CURL
     val readerColors = LocalReaderColors.current
@@ -422,15 +433,30 @@ private fun Sheet(
     val nightFilter = remember { PageColors.night(DarkReaderColors.paper, DarkReaderColors.ink) }
     val shadowColor = readerColors.shade
     // Nur während die Seite gerade umgeblättert wird, zeichnen wir sie als gebogenes 3D-Blatt.
-    val turning by remember(curl, spread, coverFirst, page) {
-        derivedStateOf { curl && curlsAfter(page, spread, coverFirst) && pageOffset().let { it > 0f && it < 1f } }
+    // Der aufgeschlagene Deckel liegt danach links (zu sehen, während Seite 1 umgeblättert wird).
+    val turning by remember(curl, spread, coverFirst, page, side) {
+        derivedStateOf {
+            val offset = pageOffset()
+            curl && curlsAfter(page, spread, coverFirst) && offset > 0f && (offset < 1f || side == PageSide.COVER)
+        }
     }
+    val book = LocalOpenBook.current
+    val faces = LocalBookFaces.current
     val colorFilter = when {
         // Altes Papier: Die Seite ist schon auf das Papier gedruckt.
         readerColors.aged -> null
         !darkPages -> PageColors.day
         imagePage == true -> PageColors.dimmedImage
         else -> nightFilter
+    }
+
+    // Die fertige Seite merken: Sie steht auf der Rückseite des Blatts davor (siehe [OpenBook]).
+    val face = if (bitmap != null && imagePage != null) PageFace(bitmap, colorFilter) else null
+    if (faces != null && face != null) {
+        DisposableEffect(faces, page, face) {
+            faces.report(page, face)
+            onDispose { faces.remove(page, face) }
+        }
     }
 
     val paperTop = remember { FloatArray(1) }
@@ -452,9 +478,11 @@ private fun Sheet(
                 val y = grabRootY()
                 val grabY = if (y.isNaN()) (visibleTop + visibleBottom) / 2f else y.coerceIn(visibleTop, visibleBottom)
                 if (side == PageSide.COVER) {
-                    drawHardCover(pageOffset(), bitmap, back, shadowColor, darkPages)
+                    drawHardCover(pageOffset().coerceAtMost(1f), bitmap, back, shadowColor, darkPages)
                     return@Canvas
                 }
+                // Im aufgeschlagenen Buch steht auf der Rückseite die nächste Seite.
+                val next = if (book != null && book.side(page + 1) == PageSide.LEFT) faces?.get(page + 1) else null
                 drawCurledPage(
                     progress = pageOffset(),
                     grab = ((grabY - visibleTop) / (visibleBottom - visibleTop)).coerceIn(0f, 1f),
@@ -464,7 +492,10 @@ private fun Sheet(
                     colorFilter = colorFilter,
                     paperColor = paperColor,
                     shadowColor = shadowColor,
-                    backBitmap = back,
+                    backBitmap = next?.bitmap ?: back,
+                    backMirrored = next != null,
+                    backColorFilter = next?.colorFilter,
+                    frayed = readerColors.aged,
                 )
             }
         } else Paper(
@@ -474,15 +505,15 @@ private fun Sheet(
             dim = {
                 // Die Seite darunter ist dunkler, solange sie noch bedeckt ist.
                 val offset = pageOffset()
-                if (curl && curlsAfter(page - 1, spread, coverFirst) && offset < 0f && offset > -1f) -offset else 0f
+                when {
+                    book != null -> if (book.underLeaf() == page) book.position().let { 1f - (it - floor(it)) } else 0f
+                    curl && curlsAfter(page - 1, spread, coverFirst) && offset < 0f && offset > -1f -> -offset
+                    else -> 0f
+                }
             },
             aged = readerColors.aged,
             side = side,
-            spine = spine,
             modifier = Modifier
-                // Eine linke Seite, die unter der umgeblätterten rechten hervorkommt, liegt zuerst
-                // dort, wo die rechte lag, und gleitet mit dem Blatt an ihren Platz.
-                .then(if (side == PageSide.LEFT) Modifier.graphicsLayer { translationX = -(1f - spine()) * shift.toPx() } else Modifier)
                 .size(width, height)
                 .onGloballyPositioned { coordinates ->
                     // Wo das Buch liegt (mit Einband), damit auf dem Lesetisch nichts darunter
@@ -575,7 +606,10 @@ internal val LocalBookCamera = staticCompositionLocalOf<() -> Float> { { 0f } }
  * samt Vorderdeckel um den Rücken über die rechte ([right]). Gibt es links keine Seite (links liegt
  * nur die Innenseite des Deckels), klappt die rechte Seite den Deckel über sich.
  */
-internal class FrontClose(val left: Int, val right: Int, val progress: () -> Float)
+internal class FrontClose(val left: Int, val right: Int, val progress: () -> Float) {
+    /** Deckel und Seite darauf sind gezeichnet (das Buch kann sich geschlossen zeigen und aufgehen). */
+    var ready by mutableStateOf(false)
+}
 
 internal val LocalBookClose = staticCompositionLocalOf<FrontClose?> { null }
 
@@ -624,6 +658,8 @@ private fun ClosingFront(
             }
         }
     }
+    val drawn = front != null && (inside != null || (side == PageSide.LEFT && leftPage == null))
+    LaunchedEffect(close, drawn) { if (drawn) close.ready = true }
     Canvas(
         Modifier
             .size(width + overhang, height + overhang * 2)
@@ -775,54 +811,51 @@ internal fun coverGlance(progress: Float): Float {
 private const val COVER_GLANCE = 0.55f
 
 /**
- * Lage des Bundstegs unter einer Seite im aufgeschlagenen Buch: 0 = links, 1 = rechts.
- *
- * Wird eine rechte Seite umgeblättert, kommt darunter die nächste linke Seite hervor. Das Buch
- * darunter wandert dabei mit dem Blatt von der rechten zur linken Buchhälfte, statt beim ersten
- * Anheben schlagartig die Richtung zu wechseln (issue #38). Unter dem festen Buchdeckel liegt
- * dagegen gleich die rechte Seite 1 (siehe [bookSlot]).
+ * Braucht die Seite [page] eine eigene Rückseite zum Umblättern? Im aufgeschlagenen Buch werden
+ * nur rechte Seiten umgeblättert, und auf ihrer Rückseite steht die nächste Seite. Nur das letzte
+ * Blatt vor dem hinteren Deckel hat eine leere Rückseite.
  */
-internal fun bookSpine(
-    side: PageSide,
-    pageTurn: PageTurn,
-    pageOffset: () -> Float,
-): () -> Float = when {
-    side != PageSide.LEFT -> { { 0f } }
-    pageTurn != PageTurn.CURL -> { { 1f } }
-    else -> { { spineWhileTurning(pageOffset()) } }
+private fun ownBack(page: Int, count: Int, side: PageSide, spread: Boolean, coverFirst: Boolean): Boolean = when {
+    !spread -> true
+    side == PageSide.LEFT -> false
+    else -> page + 1 >= count || pageSide(page + 1, spread = true, coverFirst) != PageSide.LEFT
 }
 
 /**
- * Bundsteg unter einer linken Seite mit Abstand [pageOffset] zur sichtbaren Position: Zwischen
- * -1 (die rechte Seite davor liegt noch flach) und 0 (sie ist ganz umgeblättert) wandert er
- * sanft von links nach rechts.
- */
-internal fun spineWhileTurning(pageOffset: Float): Float {
-    if (pageOffset <= -1f || pageOffset >= 0f) return 1f
-    val t = 1f + pageOffset
-    return t * t * (3f - 2f * t)
-}
-
-/**
- * Buch-Modus: Alle Seiten bleiben an ihrem Platz liegen, statt mit dem Pager zur Seite
- * zu gleiten. Seiten mit kleinerer Nummer liegen oben. Die oberste Seite wird während
+ * Buch-Modus mit einzelnen Seiten: Alle Seiten bleiben an ihrem Platz liegen, statt mit dem Pager
+ * zur Seite zu gleiten. Seiten mit kleinerer Nummer liegen oben. Die oberste Seite wird während
  * des Wischens als gebogenes 3D-Blatt gezeichnet (siehe [drawCurledPage]).
- * Bei Doppelseiten ([spread]) gleitet der Übergang von links nach rechts wie im Pager.
  */
-private fun Modifier.curlTransform(page: Int, spread: Boolean, coverFirst: Boolean, pageOffset: () -> Float): Modifier =
+private fun Modifier.curlTransform(page: Int, pageOffset: () -> Float): Modifier =
     zIndex(-page.toFloat()).graphicsLayer {
         val offset = pageOffset()
-        // Übergang, an dem diese Seite gerade beteiligt ist: nach ihr (offset > 0) oder vor ihr.
-        val transition = if (offset >= 0f) page else page - 1
-        if (curlsAfter(transition, spread, coverFirst)) {
-            // Natürliche Position wäre um offset Seitenbreiten verschoben – das heben wir auf.
-            translationX = offset * size.width
-            // Beim Aufklappen des Deckels schaut man kurz mit nach links (siehe [coverGlance]).
-            if (spread && coverFirst && transition == 0) translationX += coverGlance(page + offset) * size.width
-            // Nur die beiden beteiligten Seiten sind sichtbar.
-            alpha = if (offset <= -1f || offset >= 1f) 0f else 1f
-        } else {
-            translationX = 0f
-            alpha = 1f
-        }
+        // Natürliche Position wäre um offset Seitenbreiten verschoben – das heben wir auf.
+        translationX = offset * size.width
+        // Nur die beiden beteiligten Seiten sind sichtbar.
+        alpha = if (offset <= -1f || offset >= 1f) 0f else 1f
     }
+
+/**
+ * Aufgeschlagenes Buch (siehe [OpenBook]): Jede Seite liegt an ihrem Platz im Buch, rechte Seiten
+ * rechts vom Bundsteg, linke links davon. Das ganze Buch verschiebt sich, wenn der Blick wandert.
+ * [layer]: Umgeblätterte Seiten links liegen mit der höheren Nummer oben, die rechten mit der
+ * kleineren; das Blatt, das gerade umgeblättert wird, liegt über allen.
+ */
+private fun Modifier.bookTransform(page: Int, book: OpenBook, layer: Float): Modifier =
+    zIndex(layer).graphicsLayer {
+        val position = book.position()
+        // Natürliche Position im Pager und Platz im Buch, in Bildschirmbreiten.
+        val natural = page - position
+        val place = (if (book.side(page) == PageSide.LEFT) -1f else 0f) + book.camera()
+        translationX = (place - natural) * size.width
+        alpha = if (book.visible(page)) 1f else 0f
+    }
+
+/** Stapelhöhe der Seite [page] im aufgeschlagenen Buch (siehe [bookTransform]). */
+@Composable
+private fun rememberBookLayer(page: Int, book: OpenBook): Float {
+    val layer by remember(page, book) {
+        derivedStateOf { if (page <= floor(book.position())) page.toFloat() else -page.toFloat() }
+    }
+    return layer
+}

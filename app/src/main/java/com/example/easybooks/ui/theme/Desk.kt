@@ -56,8 +56,8 @@ internal object Desk {
     /** Gemalt wird in halber Auflösung; das Weichzeichnen macht den Rest. */
     private const val SCALE = 0.5f
 
-    /** Etwas weniger unscharf als die Szenen hinter Bibliothek und Einstellungen. */
-    private const val BLUR = 2
+    /** Nur leicht unscharf: Tisch und Dinge darauf sollen gut zu erkennen sein. */
+    private const val BLUR = 1
 
     /** Seitenbreite eines alten Buchs in Zentimetern: daraus folgt der Maßstab auf dem Tisch. */
     private const val PAGE_CM = 23f

@@ -13,17 +13,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** Gemalte Hintergründe (siehe [Scenes]). */
@@ -61,12 +67,13 @@ private object SceneCache {
 @Composable
 internal fun rememberScene(scene: Scene, width: Int, height: Int, dark: Boolean): ImageBitmap? {
     val density = LocalDensity.current.density
-    val key = SceneKey(scene, width, height, dark)
+    // Das Licht über der Bücherwand kommt erst beim Zeichnen dazu, die Wand ist Tag und Nacht gleich.
+    val key = SceneKey(scene, width, height, dark && scene != Scene.LIBRARY)
     val result by produceState<Pair<SceneKey, ImageBitmap>?>(null, key) {
         if (width <= 0 || height <= 0) return@produceState
         val image = SceneCache.get(key) ?: withContext(Dispatchers.Default) {
             when (scene) {
-                Scene.LIBRARY -> Scenes.library(width, height, density, dark)
+                Scene.LIBRARY -> Scenes.library(width, height, density)
                 Scene.STUDY -> Scenes.study(width, height, density, dark)
             }.asImageBitmap().also { SceneCache.put(key, it) }
         }
@@ -78,9 +85,12 @@ internal fun rememberScene(scene: Scene, width: Int, height: Int, dark: Boolean)
 /**
  * Gemalter, leicht unscharfer Hintergrund über die ganze Fläche. Darüber liegt ein Schleier
  * in der Farbe des Designs, damit alles davor gut lesbar bleibt, und feine Papierkörnung.
+ *
+ * @param scroll Wie weit der Inhalt davor gescrollt ist (Pixel). Die Bücherwand der Bibliothek
+ *   gleitet langsamer mit ([PARALLAX]), als stünde sie hinter den Büchern.
  */
 @Composable
-internal fun SceneBackdrop(scene: Scene, modifier: Modifier = Modifier) {
+internal fun SceneBackdrop(scene: Scene, modifier: Modifier = Modifier, scroll: () -> Float = { 0f }) {
     val dark = LocalDarkTheme.current
     var area by remember { mutableStateOf(IntSize.Zero) }
     val image = rememberScene(scene, area.width, area.height, dark)
@@ -93,18 +103,78 @@ internal fun SceneBackdrop(scene: Scene, modifier: Modifier = Modifier) {
             .drawBehind {
                 if (shown < 1f) drawSceneGround(scene, dark)
                 if (image != null) {
-                    drawImage(
-                        image,
-                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                        alpha = shown,
-                        filterQuality = FilterQuality.Low,
-                    )
+                    when (scene) {
+                        Scene.LIBRARY -> drawWall(image, scroll() * PARALLAX, shown)
+                        Scene.STUDY -> drawImage(
+                            image,
+                            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                            alpha = shown,
+                            filterQuality = FilterQuality.Low,
+                        )
+                    }
                 }
+                if (scene == Scene.LIBRARY) drawRoomLight(dark)
                 drawRect(sceneVeil(scene, dark))
                 drawRect(Textures.grainBrush, alpha = if (dark) 0.5f else 0.8f)
             }
     )
 }
+
+/** So schnell gleitet die Bücherwand mit, verglichen mit dem Scrollen davor. */
+private const val PARALLAX = 0.4f
+
+/** Die Bücherwand [wall], um [shift] Pixel nach oben geschoben und untereinander wiederholt. */
+private fun DrawScope.drawWall(wall: ImageBitmap, shift: Float, alpha: Float) {
+    val width = size.width.roundToInt()
+    val height = (size.width * wall.height / wall.width).roundToInt()
+    if (height <= 0) return
+    var y = -(shift.mod(height.toFloat()))
+    while (y < size.height) {
+        drawImage(
+            wall,
+            dstOffset = IntOffset(0, y.roundToInt()),
+            dstSize = IntSize(width, height),
+            alpha = alpha,
+            filterQuality = FilterQuality.Low,
+        )
+        y += height
+    }
+}
+
+/**
+ * Licht im Raum über der Bücherwand: oben in der Mitte ein warmer Schein, zu den Ecken dunkler,
+ * nachts insgesamt dunkler. Es bleibt stehen, während die Wand gleitet.
+ */
+private fun DrawScope.drawRoomLight(dark: Boolean) {
+    val w = size.width
+    val h = size.height
+    val light = Offset(w * 0.5f, h * 0.2f)
+    if (dark) {
+        drawRect(Color.Black.copy(alpha = 0.5f))
+        drawRect(Brush.radialGradient(listOf(Color(0x38F0AA46), Color.Transparent), center = light, radius = h * 0.5f))
+    } else {
+        drawRect(Brush.radialGradient(listOf(Color(0x40FFEFC8), Color.Transparent), center = light, radius = h * 0.75f))
+    }
+    drawRect(
+        Brush.radialGradient(
+            0f to Color.Transparent,
+            0.6f to Color.Transparent,
+            1f to Color.Black.copy(alpha = 0.6f),
+            center = Offset(w / 2f, h / 2f),
+            radius = hypot(w, h) / 2f,
+        )
+    )
+}
+
+/**
+ * Schrift, die direkt vor der Bücherwand steht: Ein weicher Lichthof in der Farbe des Grunds hält
+ * sie lesbar, ohne dass ein Kasten die Wand verdeckt.
+ */
+internal fun TextStyle.onWall(dark: Boolean): TextStyle =
+    copy(shadow = Shadow(if (dark) Palette.Night else Palette.Parchment, Offset.Zero, blurRadius = WALL_HALO))
+
+/** Radius des Lichthofs um die Schrift (Pixel). */
+private const val WALL_HALO = 20f
 
 /** Grund, solange die Szene noch gemalt wird. */
 private fun DrawScope.drawSceneGround(scene: Scene, dark: Boolean) {
@@ -116,7 +186,7 @@ private fun DrawScope.drawSceneGround(scene: Scene, dark: Boolean) {
 
 /** Schleier über der Szene: In der Bibliothek liegt der Text direkt darauf, er muss gut lesbar sein. */
 private fun sceneVeil(scene: Scene, dark: Boolean): Color = when (scene) {
-    Scene.LIBRARY -> if (dark) Palette.Night.copy(alpha = 0.4f) else Palette.Parchment.copy(alpha = 0.5f)
+    Scene.LIBRARY -> if (dark) Palette.Night.copy(alpha = 0.22f) else Palette.Parchment.copy(alpha = 0.28f)
     Scene.STUDY -> if (dark) Palette.Night.copy(alpha = 0.25f) else Color.Transparent
 }
 
