@@ -4,6 +4,7 @@ import android.media.AudioManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,11 +90,10 @@ import com.example.easybooks.ui.theme.LocalDarkTheme
 import com.example.easybooks.ui.theme.Palette
 import com.example.easybooks.ui.theme.Plaque
 import com.example.easybooks.ui.theme.PlaqueStyle
-import com.example.easybooks.ui.theme.Scene
 import com.example.easybooks.ui.theme.brassSliderColors
 import com.example.easybooks.ui.theme.leatherBackground
 import com.example.easybooks.ui.theme.readerDesk
-import com.example.easybooks.ui.theme.rememberScene
+import com.example.easybooks.ui.theme.rememberDesk
 import com.example.easybooks.ui.theme.woodBackground
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -412,12 +413,16 @@ private fun PagedReader(
     val dark = LocalDarkTheme.current
     var area by remember { mutableStateOf(IntSize.Zero) }
     // Dinge auf dem Tisch nur im aufgeschlagenen Buch: Sie zeigen, ob man links oder rechts liest.
-    val deskObjects = if (spread) rememberScene(Scene.DESK, area.width, area.height, dark) else null
+    // Sie liegen um das Buch herum, nie darunter; dafür melden die Seiten, wo sie liegen.
+    val places = remember { BookPlaces() }
+    val place = if (spread) places.near(pagerState.settledPage) else null
+    val desk = rememberDesk(area.width, area.height, dark, objects = spread, place = place)
+    val deskShown by animateFloatAsState(if (desk != null) 1f else 0f, tween(450), label = "desk")
     Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { area = it }
-            .readerDesk(dark, deskObjects) {
+            .readerDesk(dark, desk, { deskShown }) {
                 deskView(pagerState.currentPage + pagerState.currentPageOffsetFraction, spread)
             }
     ) {
@@ -447,18 +452,20 @@ private fun PagedReader(
                     }
                 },
         ) { page ->
-            pageContent(
-                page,
-                { (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction },
-                { grabRootY },
-                { x, width ->
-                    when {
-                        x < width * 0.25f -> turnBy(-1)
-                        x > width * 0.75f -> turnBy(+1)
-                        else -> barsVisible = !barsVisible
-                    }
-                },
-            )
+            CompositionLocalProvider(LocalBookPlaces provides places) {
+                pageContent(
+                    page,
+                    { (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction },
+                    { grabRootY },
+                    { x, width ->
+                        when {
+                            x < width * 0.25f -> turnBy(-1)
+                            x > width * 0.75f -> turnBy(+1)
+                            else -> barsVisible = !barsVisible
+                        }
+                    },
+                )
+            }
         }
 
         AnimatedVisibility(

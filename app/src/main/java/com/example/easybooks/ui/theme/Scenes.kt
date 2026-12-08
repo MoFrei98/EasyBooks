@@ -7,8 +7,6 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import kotlin.math.PI
@@ -24,7 +22,8 @@ import kotlin.random.Random
  * Gemalte Hintergründe der alten Bücherei:
  * - [library]: Bücherwand hinter der Bibliothek
  * - [study]: Schreibtisch in der Bibliothek hinter den Einstellungen
- * - [deskObjects]: Leuchter, Brille, Tintenfass mit Feder und Brief auf dem Lesetisch im Reader
+ *
+ * Den Lesetisch im Reader malt [Desk].
  *
  * Wie die Strukturen in [Textures] entstehen sie im Code, in den Farben der [Palette].
  * Gemalt wird in einem Bruchteil der Bildschirmauflösung ([SCALE]) und danach weichgezeichnet:
@@ -35,9 +34,6 @@ internal object Scenes {
 
     /** Gemalt wird in einem Drittel der Auflösung; beim Anzeigen wird weich vergrößert. */
     const val SCALE = 1f / 3f
-
-    /** Der Lesetisch ist so viel breiter als der Bildschirm (siehe [readerDesk]). */
-    const val DESK_WIDTH = 1.5f
 
     /** Bücherwand der Bibliothek. */
     fun library(width: Int, height: Int, density: Float, dark: Boolean): Bitmap =
@@ -73,36 +69,6 @@ internal object Scenes {
 
     private const val LAMP_X = 0.2f
     private const val LAMP_BASE = 22f
-
-    /**
-     * Dinge auf dem Lesetisch, auf durchsichtigem Grund, [DESK_WIDTH] mal so breit wie der
-     * Bildschirm. Links liegt, was man neben einer linken Buchseite sieht (Leuchter, Brille),
-     * rechts, was neben einer rechten liegt (Tintenfass mit Feder, Brief mit Siegel). Beides
-     * liegt außen, so ist sofort klar, auf welcher Seite des Buchs man gerade ist (issue #37).
-     */
-    fun deskObjects(width: Int, height: Int, density: Float, dark: Boolean): Bitmap =
-        render((width * DESK_WIDTH).roundToInt(), height, blur = 2) { c ->
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val k = density * 1.15f
-            val right = w * (DESK_WIDTH - 1f)
-            // Oben stehen die Dinge hinter dem Buch, unten liegen sie davor.
-            val top = h * 0.165f
-            val bottom = h * 0.905f
-            c.candlestick(w * 0.2f, top, k)
-            c.spectacles(w * 0.27f, bottom, k, angle = -14f)
-            val ink = right + w * 0.78f
-            c.inkwell(ink, top, k)
-            c.quill(ink + 1f * k, top - 43f * k, ink + 46f * k, top - 128f * k, k)
-            c.letter(right + w * 0.72f, bottom, k, angle = -7f)
-            // Im dunklen Design liegt alles im Schatten, nur die Kerze leuchtet.
-            if (dark) {
-                c.drawRect(0f, 0f, w * DESK_WIDTH, h, paint(0x80000000.toInt()).apply {
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-                })
-            }
-            c.flame(w * 0.2f, top, k, dark)
-        }
 
     private inline fun render(width: Int, height: Int, blur: Int, paint: (Canvas) -> Unit): Bitmap {
         val bw = max(1, (width * SCALE).roundToInt())
@@ -464,50 +430,6 @@ private fun Canvas.bookStack(x: Float, base: Float, k: Float) {
     }
 }
 
-// ------------------------------------------------------------------ Dinge auf dem Lesetisch
-
-/** Messingleuchter mit Kerze; die Flamme malt [flame]. */
-private fun Canvas.candlestick(cx: Float, base: Float, k: Float) {
-    softShadow(cx + 8f * k, base + 1f * k, 34f * k, 9f * k, 0.45f)
-    drawOval(cx - 24f * k, base - 4f * k, cx + 24f * k, base + 5f * k, paint(0xFF6E5020.toInt()))
-    drawRect(cx - 24f * k, base - 6f * k, cx + 24f * k, base, paint().apply { shader = brass(cx - 24f * k, cx + 24f * k) })
-    drawOval(cx - 24f * k, base - 11f * k, cx + 24f * k, base - 1f * k, paint(0xFFE3C47C.toInt()))
-    drawRect(cx - 3.5f * k, base - 48f * k, cx + 3.5f * k, base - 6f * k, paint().apply { shader = brass(cx - 3.5f * k, cx + 3.5f * k) })
-    drawOval(cx - 7f * k, base - 30f * k, cx + 7f * k, base - 22f * k, paint().apply { shader = brass(cx - 7f * k, cx + 7f * k) })
-    drawRect(cx - 9f * k, base - 53f * k, cx + 9f * k, base - 46f * k, paint().apply { shader = brass(cx - 9f * k, cx + 9f * k) })
-    drawOval(cx - 14f * k, base - 52f * k, cx + 14f * k, base - 44f * k, paint(0xFFD9B56A.toInt()))
-    // Kerze
-    drawRect(cx - 6.5f * k, base - 96f * k, cx + 6.5f * k, base - 50f * k, paint().apply {
-        shader = LinearGradient(
-            cx - 6.5f * k, 0f, cx + 6.5f * k, 0f,
-            longArrayOf(0xFFBFAE88, 0xFFF4EBD3, 0xFFE3D5B2, 0xFFB09C74).map { it.toInt() }.toIntArray(),
-            floatArrayOf(0f, 0.35f, 0.7f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    })
-    drawOval(cx - 6.5f * k, base - 98f * k, cx + 6.5f * k, base - 94f * k, paint(0xFFEFE4C8.toInt()))
-    // Wachstropfen
-    drawRoundRect(cx + 2f * k, base - 96f * k, cx + 5f * k, base - 82f * k, 1.5f * k, 1.5f * k, paint(0xFFF7F0DC.toInt()))
-    drawRect(cx - 0.4f * k, base - 102f * k, cx + 0.4f * k, base - 97f * k, paint(0xFF2A1A10.toInt()))
-}
-
-/** Kerzenflamme mit Lichtschein. */
-private fun Canvas.flame(cx: Float, base: Float, k: Float, dark: Boolean) {
-    val fy = base - 106f * k
-    val glow = if (dark) 110f * k else 70f * k
-    drawCircle(cx, fy, glow, paint().apply {
-        shader = RadialGradient(cx, fy, glow, if (dark) 0x99FFC870.toInt() else 0x55FFD98A, 0, Shader.TileMode.CLAMP)
-    })
-    val flame = Path().apply {
-        moveTo(cx, base - 99f * k)
-        cubicTo(cx - 6f * k, base - 101f * k, cx - 4f * k, base - 110f * k, cx + 0.5f * k, base - 118f * k)
-        cubicTo(cx + 4f * k, base - 110f * k, cx + 6f * k, base - 101f * k, cx, base - 99f * k)
-        close()
-    }
-    drawPath(flame, paint(0xFFF5B54A.toInt()))
-    drawOval(cx - 2.2f * k, base - 109f * k, cx + 2.2f * k, base - 100f * k, paint(0xFFFFF6D8.toInt()))
-}
-
 /** Tintenfass aus dunklem Glas mit Messinghals. */
 private fun Canvas.inkwell(cx: Float, base: Float, k: Float) {
     softShadow(cx + 6f * k, base + 1f * k, 32f * k, 8f * k, 0.5f)
@@ -592,54 +514,6 @@ private fun Canvas.quill(x0: Float, y0: Float, x3: Float, y3: Float, k: Float) {
         strokeWidth = 1.6f * k
         strokeCap = Paint.Cap.ROUND
     })
-}
-
-/** Lesebrille mit Messingfassung, zusammengeklappt. */
-private fun Canvas.spectacles(cx: Float, cy: Float, k: Float, angle: Float) {
-    save()
-    rotate(angle, cx, cy)
-    val r = 16f * k
-    val rimWidth = 2.6f * k
-    val shadow = paint(0x55000000).apply { style = Paint.Style.STROKE; strokeWidth = rimWidth * 1.4f }
-    for (x in floatArrayOf(cx - 20f * k, cx + 20f * k)) {
-        drawCircle(x + 4f * k, cy + 5f * k, r, shadow)
-        drawCircle(x, cy, r, paint(0x26FFF8E8))
-    }
-    val rim = paint(0xFFB8913F.toInt()).apply { style = Paint.Style.STROKE; strokeWidth = rimWidth }
-    val arm = paint(0xFF8C6A2C.toInt()).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f * k; strokeCap = Paint.Cap.ROUND }
-    drawLine(cx - 36f * k, cy - 4f * k, cx + 6f * k, cy - 13f * k, arm)
-    drawLine(cx + 36f * k, cy - 4f * k, cx - 4f * k, cy - 17f * k, arm)
-    for (x in floatArrayOf(cx - 20f * k, cx + 20f * k)) {
-        drawCircle(x, cy, r, rim)
-        drawArc(x - r * 0.7f, cy - r * 0.7f, x + r * 0.7f, cy + r * 0.7f, 200f, 60f, false,
-            paint(0x88FFFFFF.toInt()).apply { style = Paint.Style.STROKE; strokeWidth = 1.4f * k })
-    }
-    drawPath(Path().apply { moveTo(cx - 5f * k, cy - 5f * k); quadTo(cx, cy - 11f * k, cx + 5f * k, cy - 5f * k) }, rim)
-    restore()
-}
-
-/** Gefalteter Brief mit rotem Siegel. */
-private fun Canvas.letter(cx: Float, cy: Float, k: Float, angle: Float) {
-    save()
-    rotate(angle, cx, cy)
-    val l = cx - 64f * k
-    val r = cx + 64f * k
-    val t = cy - 38f * k
-    val b = cy + 38f * k
-    drawRect(l + 4f * k, t + 6f * k, r + 4f * k, b + 6f * k, paint(0x66000000))
-    drawRect(l, t, r, b, paint().apply { shader = linear(l, t, r, b, 0xFFF1E6CB.toInt(), 0xFFDCCBA4.toInt()) })
-    val fold = paint(0x44000000).apply { style = Paint.Style.STROKE; strokeWidth = 1f * k }
-    drawPath(Path().apply { moveTo(l, t); lineTo(cx, cy + 10f * k); lineTo(r, t) }, fold)
-    drawLine(l, b, cx - 14f * k, cy + 4f * k, paint(0x22000000).apply { strokeWidth = 1f * k })
-    drawLine(r, b, cx + 14f * k, cy + 4f * k, paint(0x22000000).apply { strokeWidth = 1f * k })
-    // Siegel
-    val sy = cy + 10f * k
-    drawCircle(cx + 1f * k, sy + 1.5f * k, 13.5f * k, paint(0x55000000))
-    drawCircle(cx, sy, 13f * k, paint(0xFF6A2117.toInt()))
-    drawCircle(cx, sy, 10f * k, paint(0xFF8E2A1E.toInt()))
-    drawCircle(cx, sy, 7f * k, paint(0xFF7A2418.toInt()).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f * k })
-    drawCircle(cx - 3.5f * k, sy - 3.5f * k, 2.6f * k, paint(0x55FFFFFF))
-    restore()
 }
 
 // ------------------------------------------------------------------ Licht und Hilfen

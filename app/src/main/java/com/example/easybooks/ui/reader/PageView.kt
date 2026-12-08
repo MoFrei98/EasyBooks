@@ -18,9 +18,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -39,6 +41,7 @@ import com.example.easybooks.R
 import com.example.easybooks.data.PageTurn
 import com.example.easybooks.data.ZoomMode
 import com.example.easybooks.pdf.Crop
+import com.example.easybooks.ui.theme.BookPlace
 import com.example.easybooks.ui.theme.DarkReaderColors
 import com.example.easybooks.ui.theme.LocalReaderColors
 import kotlinx.coroutines.Dispatchers
@@ -332,6 +335,7 @@ private fun Sheet(
 
     val paperTop = remember { FloatArray(1) }
     val screenHeight = LocalView.current.height.toFloat()
+    val places = LocalBookPlaces.current
     val paper: @Composable () -> Unit = {
         if (turning) {
             Canvas(
@@ -378,7 +382,19 @@ private fun Sheet(
                 // Eine linke Seite, die unter der umgeblätterten rechten hervorkommt, liegt zuerst
                 // dort, wo die rechte lag, und gleitet mit dem Blatt an ihren Platz.
                 .then(if (side == PageSide.LEFT) Modifier.graphicsLayer { translationX = -(1f - spine()) * shift.toPx() } else Modifier)
-                .size(width, height),
+                .size(width, height)
+                .onGloballyPositioned { coordinates ->
+                    // Wo die Seite liegt, damit auf dem Lesetisch nichts darunter liegt. Eine hohe
+                    // Seite, die gescrollt wird, deckt den ganzen Bildschirm ab.
+                    val pageWidth = coordinates.size.width.toFloat()
+                    val place = if (scrollable) {
+                        BookPlace.of(0f, screenHeight, pageWidth)
+                    } else {
+                        val top = coordinates.positionInRoot().y
+                        BookPlace.of(top, top + coordinates.size.height, pageWidth)
+                    }
+                    places?.report(page, place)
+                },
         ) {
             if (bitmap != null && imagePage != null) {
                 Image(
@@ -419,6 +435,23 @@ private fun <T> rememberResult(vararg keys: Any?, load: suspend () -> T): T? {
     val result by produceState<Pair<List<Any?>, T>?>(null, *keys) { value = keyList to load() }
     return result?.takeIf { it.first == keyList }?.second
 }
+
+/**
+ * Wo die Seiten auf dem Bildschirm liegen, je Seite. Der Lesetisch legt nichts darunter und richtet
+ * den Maßstab der Dinge darauf nach der Seitenbreite (siehe [BookPlace]).
+ */
+internal class BookPlaces {
+    private val places = mutableStateMapOf<Int, BookPlace>()
+
+    fun report(page: Int, place: BookPlace) {
+        if (places[page] != place) places[page] = place
+    }
+
+    /** Lage der Seite [page], sonst einer benachbarten. */
+    fun near(page: Int): BookPlace? = places[page] ?: places[page - 1] ?: places[page + 1]
+}
+
+internal val LocalBookPlaces = staticCompositionLocalOf<BookPlaces?> { null }
 
 /** Lage der Seite: im aufgeschlagenen Buch liegt Seite 1 (Index 0) rechts. */
 internal fun pageSide(page: Int, spread: Boolean): PageSide = when {
@@ -463,7 +496,7 @@ private fun rememberBack(front: ImageBitmap?, enabled: Boolean, dark: Boolean): 
 internal fun curlsAfter(page: Int, spread: Boolean): Boolean = !spread || page.mod(2) == 0
 
 /**
- * Welcher Teil des Lesetischs zu sehen ist (siehe [com.example.easybooks.ui.theme.readerDesk]):
+ * Welcher Teil des Lesetischs zu sehen ist (siehe [com.example.easybooks.ui.theme.Desk]):
  * neben einer rechten Buchseite der rechte (1), neben einer linken der linke (0). Beim Blättern
  * wandert der Blick mit (issue #37). [position] ist die Pager-Position (Seite plus Bruchteil);
  * ohne [spread] bleibt der Blick in der Mitte.
