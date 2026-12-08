@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -32,7 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -41,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.example.easybooks.ui.rectInRoot
 import com.example.easybooks.R
 import com.example.easybooks.data.PageTurn
 import com.example.easybooks.data.ZoomMode
@@ -201,7 +205,7 @@ internal fun PageView(
             return@PageBox
         }
 
-        Sheet(
+        FirstPageSpot(page, drawn = bitmap != null) { Sheet(
             page = page,
             width = width,
             height = height,
@@ -218,7 +222,7 @@ internal fun PageView(
             grabRootY = grabRootY,
             scrollable = scrollable,
             vPadding = vPadding,
-        )
+        ) }
         if (flipping) ClosingFront(width, height, side, null, darkPages, frontBoard)
     }
 }
@@ -332,7 +336,7 @@ internal fun ReflowPageView(
             ClosingFront(pageWidth, pageHeight, side, bitmap, darkPages, frontBoard)
             return@PageBox
         }
-        Sheet(
+        FirstPageSpot(index, drawn = bitmap != null) { Sheet(
             page = index,
             // Der Buchdeckel ist so groß wie die Seiten und steht über; andere Bilder liegen in ihrer Größe.
             width = sheetWidth,
@@ -353,7 +357,7 @@ internal fun ReflowPageView(
             grabRootY = grabRootY,
             scrollable = false,
             vPadding = PageVPadding,
-        )
+        ) }
         if (flipping) ClosingFront(pageWidth, pageHeight, side, null, darkPages, frontBoard)
     }
 }
@@ -442,6 +446,7 @@ private fun Sheet(
     }
     val book = LocalOpenBook.current
     val faces = LocalBookFaces.current
+    val turnFrom = LocalTurnFrom.current
     val colorFilter = when {
         // Altes Papier: Die Seite ist schon auf das Papier gedruckt.
         readerColors.aged -> null
@@ -496,6 +501,8 @@ private fun Sheet(
                     backMirrored = next != null,
                     backColorFilter = next?.colorFilter,
                     frayed = readerColors.aged,
+                    // Begann das Blättern hinter diesem Blatt, wird es zurückgeblättert.
+                    backward = turnFrom() > page,
                 )
             }
         } else Paper(
@@ -600,6 +607,9 @@ internal val LocalBookShut = staticCompositionLocalOf<() -> Float> { { 0f } }
  */
 internal val LocalBookCamera = staticCompositionLocalOf<() -> Float> { { 0f } }
 
+/** Seite, auf der das Blättern begann (dort lag der Pager zuletzt still); -1 = unbekannt. */
+internal val LocalTurnFrom = staticCompositionLocalOf<() -> Int> { { -1 } }
+
 /**
  * Zuklappen auf den Vorderdeckel beim Zurückgehen in die Bibliothek: [progress] von 0 (offen) bis 1
  * (zu). Die linke Hälfte des aufgeschlagenen Buchs ([left], Index der linken Seite oder -1) klappt
@@ -612,6 +622,35 @@ internal class FrontClose(val left: Int, val right: Int, val progress: () -> Flo
 }
 
 internal val LocalBookClose = staticCompositionLocalOf<FrontClose?> { null }
+
+/**
+ * Wo das Buch auf dem Tisch liegt, für den Flug zwischen Regal und Tisch (siehe [BookFlight]):
+ * zugeklappt ([front], siehe [ClosingFront]) oder mit der ersten Seite bzw. dem Deckel ([first]).
+ */
+internal class BookLanding {
+    var front: LayoutCoordinates? = null
+    var first: LayoutCoordinates? = null
+
+    /** Die erste Seite ist gezeichnet (nicht mehr leeres Papier). */
+    var firstDrawn by mutableStateOf(false)
+
+    /** Lage des zugeklappten Buchs ([closedFront]) bzw. der ersten Seite auf dem Bildschirm. */
+    fun rect(closedFront: Boolean): Rect? = (if (closedFront) front else first)?.takeIf { it.isAttached }?.rectInRoot()
+}
+
+internal val LocalBookLanding = staticCompositionLocalOf<BookLanding?> { null }
+
+/** Die erste Seite meldet, wo sie liegt (siehe [BookLanding]); [drawn] = ihr Bild ist fertig. */
+@Composable
+private fun FirstPageSpot(page: Int, drawn: Boolean, content: @Composable () -> Unit) {
+    val landing = LocalBookLanding.current
+    if (page != 0 || landing == null) {
+        content()
+        return
+    }
+    LaunchedEffect(landing, drawn) { landing.firstDrawn = drawn }
+    Box(Modifier.onGloballyPositioned { landing.first = it }) { content() }
+}
 
 /** Zeichnet diese Seite ([page]) gerade das Zuklappen auf den Vorderdeckel? */
 @Composable
@@ -660,10 +699,12 @@ private fun ClosingFront(
     }
     val drawn = front != null && (inside != null || (side == PageSide.LEFT && leftPage == null))
     LaunchedEffect(close, drawn) { if (drawn) close.ready = true }
+    val landing = LocalBookLanding.current
     Canvas(
         Modifier
             .size(width + overhang, height + overhang * 2)
             .graphicsLayer { if (side == PageSide.LEFT) translationX = size.width }
+            .then(if (landing != null) Modifier.onGloballyPositioned { landing.front = it } else Modifier)
     ) {
         drawHardCover(1f - close.progress(), front, inside, shade, darkPages)
     }

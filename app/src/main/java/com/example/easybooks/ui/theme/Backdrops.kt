@@ -196,33 +196,55 @@ private fun sceneVeil(scene: Scene, dark: Boolean): Color = when (scene) {
  * Lage bekannt ist, gibt es noch kein Bild. Während ein neues Bild entsteht, bleibt das alte stehen.
  */
 @Composable
-internal fun rememberDesk(width: Int, height: Int, dark: Boolean, objects: Boolean, place: BookPlace?): ImageBitmap? {
+internal fun rememberDesk(width: Int, height: Int, dark: Boolean, objects: Boolean, place: BookPlace?): PaintedDesk? {
     val key = DeskKey(width, height, dark, if (objects) place else null)
-    var image by remember { mutableStateOf<ImageBitmap?>(null) }
+    var desk by remember { mutableStateOf<PaintedDesk?>(null) }
     LaunchedEffect(key) {
         if (width <= 0 || height <= 0 || (objects && place == null)) return@LaunchedEffect
-        image = SceneCache.get(key) ?: withContext(Dispatchers.Default) {
+        val image = SceneCache.get(key) ?: withContext(Dispatchers.Default) {
             Desk.paint(width, height, key.place, dark).asImageBitmap()
         }.also { SceneCache.put(key, it) }
+        desk = PaintedDesk(image, width, key.place, dark)
     }
-    return image
+    return desk
+}
+
+/** Ein gemalter Lesetisch (siehe [rememberDesk]): das Bild und wo darauf das Buch liegt. */
+internal class PaintedDesk(val image: ImageBitmap, width: Int, place: BookPlace?, dark: Boolean) {
+    /** Abends brennt die Kerze hinter dem Buch: Spitze des Dochts auf dem ganzen Tisch, sonst null. */
+    val wick: Offset? = if (dark && place != null) Desk.candleWick(width, place) else null
+
+    /** Ein Zentimeter auf dem Tisch in Pixeln. */
+    val centimeter: Float = Desk.centimeter(place?.pageWidth ?: width)
 }
 
 /**
  * Zeichnet den Lesetisch [desk] (siehe [rememberDesk]) mit Deckkraft [shown]. [view] sagt, welcher
  * Teil zu sehen ist: 0 = links (neben einer linken Buchseite), 1 = rechts, dazwischen beim Blättern.
+ * Abends brennt die Kerze; [candleTime] lässt ihre Flamme flackern (siehe [rememberCandleTime]).
  */
-internal fun Modifier.readerDesk(dark: Boolean, desk: ImageBitmap?, shown: () -> Float, view: () -> Float): Modifier = drawBehind {
+internal fun Modifier.readerDesk(
+    dark: Boolean,
+    desk: PaintedDesk?,
+    shown: () -> Float,
+    candleTime: () -> Float = { 0f },
+    view: () -> Float,
+): Modifier = drawBehind {
     drawRect(if (dark) Palette.Night else Palette.WoodDark)
     if (desk != null) {
         val extra = size.width * (Desk.WIDTH - 1f)
         translate(left = -view().coerceIn(0f, 1f) * extra) {
             drawImage(
-                desk,
+                desk.image,
                 dstSize = IntSize((size.width + extra).roundToInt(), size.height.roundToInt()),
                 alpha = shown(),
                 filterQuality = FilterQuality.Low,
             )
+            desk.wick?.let { drawCandleFlame(it, desk.centimeter, candleTime(), shown()) }
         }
     }
 }
+
+/** Wo die Kerzenflamme gerade auf dem Bildschirm steht (siehe [readerDesk]), sonst null. */
+internal fun PaintedDesk.flameOnScreen(width: Float, view: Float): Offset? =
+    wick?.let { Offset(it.x - view.coerceIn(0f, 1f) * width * (Desk.WIDTH - 1f), it.y - 0.8f * centimeter) }

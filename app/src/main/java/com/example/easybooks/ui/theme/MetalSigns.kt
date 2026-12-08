@@ -1,11 +1,6 @@
 package com.example.easybooks.ui.theme
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,8 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.example.easybooks.R
-import kotlin.math.PI
-import kotlin.math.sin
 
 /**
  * Messingschild, wie es in alten Bibliotheken an den Regalen hängt: gegossene Platte mit
@@ -160,21 +153,9 @@ private fun Engraved(text: String, style: TextStyle, ink: Color, shine: Color) {
  */
 @Composable
 private fun rememberFlicker(burning: Boolean): () -> Float {
-    if (!burning) return { 1f }
-    val time by rememberInfiniteTransition(label = "flame").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(FLICKER_PERIOD_MS, easing = LinearEasing), RepeatMode.Restart),
-        label = "flame",
-    )
-    return {
-        // Drei Wellen, die nicht zusammenpassen: wirkt unruhig wie eine Flamme, ohne zu zucken.
-        val t = time * 2f * PI.toFloat()
-        1f + 0.06f * sin(3f * t) + 0.04f * sin(7f * t + 1.3f) + 0.025f * sin(13f * t + 0.4f)
-    }
+    val time = rememberCandleTime(burning)
+    return { if (burning) Candle.brightness(time()) else 1f }
 }
-
-private const val FLICKER_PERIOD_MS = 4200
 
 /** Lagen des Kerzenscheins um das Schild (je mehr, desto weicher). */
 private const val GLOW_LAYERS = 6

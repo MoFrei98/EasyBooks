@@ -62,6 +62,8 @@ internal object PageCurl {
      * @param grab Höhe, an der der sichtbare Teil gegriffen wird (0 = oben, 1 = unten)
      * @param visibleTop Oberkante des sichtbaren Teils auf der Seite (in Pixeln der Seite)
      * @param visibleBottom Unterkante des sichtbaren Teils auf der Seite
+     * @param backward Zurückblättern: Das Blatt liegt links und wird am freien Rand gegriffen. Dann
+     *   eilt der freie Rand nach rechts voraus, statt der Vorwärtsbewegung rückwärts zu folgen.
      */
     fun project(
         width: Float,
@@ -72,6 +74,7 @@ internal object PageCurl {
         visibleBottom: Float = height,
         cols: Int = COLS,
         rows: Int = ROWS,
+        backward: Boolean = false,
     ): Mesh {
         val mesh = Mesh(cols, rows)
         val step = width / cols
@@ -86,8 +89,10 @@ internal object PageCurl {
         val g = grab.coerceIn(0f, 1f)
         val corner = if (g < 0.5f) 0f else 1f
         val cornerWeight = smoothstep(0.08f, 0.38f, abs(g - 0.5f))
+        // Fortschritt in Bewegungsrichtung: vorwärts von rechts nach links, zurück umgekehrt.
+        val moved = if (backward) 1f - progress else progress
         // Zum Ende des Umblätterns richtet sich die Seite gerade aus.
-        val tilt = TILT * cornerWeight * (1f - progress).let { it * it * (3f - 2f * it) }
+        val tilt = TILT * cornerWeight * (1f - moved).let { it * it * (3f - 2f * it) }
 
         val thetas = FloatArray(cols)
         for (row in 0..rows) {
@@ -99,8 +104,9 @@ internal object PageCurl {
             for (col in 0 until cols) {
                 // Position entlang der Seite: 0 = Buchrücken, 1 = freier Rand.
                 val s = (col + 0.5f) / cols - lag
-                val t = (progress * (1f + CURL_SPREAD) - CURL_SPREAD * (1f - s)).coerceIn(0f, 1f)
-                thetas[col] = (PI * (t * t * (3f - 2f * t))).toFloat()
+                val t = (moved * (1f + CURL_SPREAD) - CURL_SPREAD * (1f - s)).coerceIn(0f, 1f)
+                val turned = (PI * (t * t * (3f - 2f * t))).toFloat()
+                thetas[col] = if (backward) PI.toFloat() - turned else turned
             }
             var x = 0f
             var z = 0f
@@ -161,9 +167,10 @@ internal fun DrawScope.drawCurledPage(
     backMirrored: Boolean = false,
     backColorFilter: ColorFilter? = null,
     frayed: Boolean = backBitmap != null,
+    backward: Boolean = false,
 ) {
     val p = progress.coerceIn(0f, 1f)
-    val mesh = PageCurl.project(size.width, size.height, p, grab, visibleTop, visibleBottom)
+    val mesh = PageCurl.project(size.width, size.height, p, grab, visibleTop, visibleBottom, backward = backward)
     val cols = mesh.cols
     val rows = mesh.rows
     val lift = sin(PI * p).toFloat().coerceAtLeast(0f)

@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import androidx.compose.ui.geometry.Offset
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -60,7 +61,7 @@ internal object Desk {
     private const val BLUR = 1
 
     /** Seitenbreite eines alten Buchs in Zentimetern: daraus folgt der Maßstab auf dem Tisch. */
-    private const val PAGE_CM = 23f
+    private const val PAGE_CM = BOOK_PAGE_CM
 
     /**
      * Malt den Tisch für einen Bildschirm von [width] × [height] Pixeln. Mit [place] liegt dort das
@@ -88,12 +89,18 @@ internal object Desk {
             canvas.bookShadow(w, place, c)
             canvas.objects(w, place, c)
         }
-        // Abends liegt alles im Dunkeln.
-        if (dark) canvas.drawRect(0f, 0f, w * WIDTH, h, paint(0xA6000000.toInt()))
+        // Abends liegt alles im Dunkeln, nur um die brennende Kerze ist es hell und warm.
+        if (dark) {
+            if (place != null) canvas.candleNight(w, h, place, c)
+            else canvas.drawRect(0f, 0f, w * WIDTH, h, paint(0xA6000000.toInt()))
+        }
         Blur.apply(bitmap, BLUR)
         return bitmap
     }
 }
+
+/** Seitenbreite eines alten Buchs in Zentimetern (siehe [Desk]). */
+private const val BOOK_PAGE_CM = 23f
 
 /** Neigung der Ansicht: Tiefe auf dem Tisch wird so gestaucht (Kreise werden flache Ellipsen). */
 private const val TILT = 0.64f
@@ -256,6 +263,9 @@ private fun Canvas.objects(w: Float, place: BookPlace, c: Float) {
 
     // Links vor dem Buch: zusammengeklappte Lesebrille.
     spectacles(w * 0.5f, bottom + gap, c)
+    // Links hinter dem Buch: Kerze im Messingleuchter. Abends brennt sie (die Flamme malt der Reader).
+    val spot = candleSpot(w, place, c)
+    candle(spot.x, spot.y, c)
 
     // Rechts hinter dem Buch: Schreibfeder auf dem Tisch, daneben das Tintenfass.
     quill(w * 1.08f, top - gap - 0.5f * c * TILT, c)
@@ -263,6 +273,114 @@ private fun Canvas.objects(w: Float, place: BookPlace, c: Float) {
     inkwell(w * 1.72f, top - gap - 0.6f * c * TILT - inkR * TILT, inkR, c)
     // Rechts vor dem Buch: Brief mit Wachssiegel.
     letter(w * 1.46f, bottom + gap, c)
+}
+
+// ------------------------------------------------------------------ Kerze
+
+/** Maße der Kerze in Zentimetern. */
+private const val CANDLE_SAUCER = 3.0f
+private const val CANDLE_R = 0.95f
+private const val CANDLE_H = 4.4f
+private const val CANDLE_WICK = 0.55f
+
+/** Mitte des Leuchterbodens: links hinter dem Buch, nahe am Bundsteg. */
+private fun candleSpot(w: Float, place: BookPlace, c: Float): android.graphics.PointF {
+    val gap = 2.4f * c * TILT
+    return android.graphics.PointF(w * 0.6f, place.top - gap - CANDLE_SAUCER * c * TILT)
+}
+
+/** Spitze des Dochts in Pixeln des ganzen Tischs ([Desk.WIDTH] Bildschirme breit), für die Flamme. */
+internal fun Desk.candleWick(width: Int, place: BookPlace): Offset {
+    val c = place.pageWidth / BOOK_PAGE_CM
+    val spot = candleSpot(width.toFloat(), place, c)
+    val top = spot.y - 0.35f * RISE * c - CANDLE_H * RISE * c
+    return Offset(spot.x, top - CANDLE_WICK * RISE * c)
+}
+
+/**
+ * Nacht auf dem Tisch: Je weiter von der Kerzenflamme, desto dunkler; nahe dabei ein warmer Schein.
+ * Das Flackern malt der Reader darüber.
+ */
+private fun Canvas.candleNight(w: Float, h: Float, place: BookPlace, c: Float) {
+    val wick = Desk.candleWick(w.roundToInt(), place)
+    val reach = 1.25f * w
+    drawRect(0f, 0f, w * Desk.WIDTH, h, Paint().apply {
+        shader = RadialGradient(
+            wick.x, wick.y, reach,
+            longArrayOf(0x10000000, 0x50000000, 0x96000000, 0xB4000000).map { it.toInt() }.toIntArray(),
+            floatArrayOf(0f, 0.18f, 0.5f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    })
+    val glow = 0.45f * w
+    drawCircle(wick.x, wick.y, glow, Paint().apply {
+        shader = RadialGradient(
+            wick.x, wick.y, glow,
+            longArrayOf(0x58FF9A40, 0x24FF8030, 0x00000000).map { it.toInt() }.toIntArray(),
+            floatArrayOf(0f, 0.4f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
+    })
+}
+
+/** Ein Zentimeter auf dem Tisch in Pixeln, bei einer Seitenbreite von [pageWidth] Pixeln. */
+internal fun Desk.centimeter(pageWidth: Int): Float = pageWidth / BOOK_PAGE_CM
+
+/**
+ * Weiße Kerze in einem flachen Messingleuchter, ein wenig heruntergebrannt, mit Wachstropfen.
+ * ([cx], [cy]) ist die Mitte des Leuchterbodens.
+ */
+private fun Canvas.candle(cx: Float, cy: Float, c: Float) {
+    val rise = RISE * c
+    val saucerR = CANDLE_SAUCER * c
+    val saucerRy = saucerR * TILT
+    softShadow(cx + 1.6f * c, cy + 0.6f * c, saucerR * 1.15f, saucerRy * 1.2f, 0.5f, 0.6f * c)
+    // Leuchter: flache Schale mit Rand, innen etwas dunkler.
+    val rimH = 0.35f * rise
+    cylinder(cx, cy, saucerR, rimH, brassShader(cx - saucerR, cx + saucerR))
+    drawOval(cx - saucerR, cy - rimH - saucerRy, cx + saucerR, cy - rimH + saucerRy, paint().apply { shader = brassShader(cx - saucerR, cx + saucerR) })
+    val dishR = saucerR * 0.82f
+    drawOval(cx - dishR, cy - rimH - dishR * TILT, cx + dishR, cy - rimH + dishR * TILT, paint(0x55301C06))
+    drawOval(cx - saucerR, cy - rimH - saucerRy, cx + saucerR, cy - rimH + saucerRy, stroke(0x80FFF0C0.toInt(), 0.12f * c))
+    // Griff: ein Ring rechts am Rand.
+    val ringR = 0.75f * c
+    drawOval(cx + saucerR - 0.2f * c, cy - rimH - ringR * TILT * 1.6f, cx + saucerR + 1.3f * c, cy - rimH + ringR * TILT * 1.6f, stroke(0xFFB88A3C.toInt(), 0.28f * c))
+    // Kerze aus Bienenwachs, Licht von links.
+    val r = CANDLE_R * c
+    val base = cy - rimH
+    val h = CANDLE_H * rise
+    val wax = LinearGradient(
+        cx - r, 0f, cx + r, 0f,
+        longArrayOf(0xFFD9CCA6, 0xFFFFF6DE, 0xFFF0E4C2, 0xFFC9B88E, 0xFFA8966C).map { it.toInt() }.toIntArray(),
+        floatArrayOf(0f, 0.25f, 0.5f, 0.8f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    cylinder(cx, base, r, h, wax)
+    val top = base - h
+    // Oben eine flache Mulde aus geschmolzenem Wachs.
+    drawOval(cx - r, top - r * TILT, cx + r, top + r * TILT, paint(0xFFF6EDD3.toInt()))
+    drawOval(cx - r * 0.7f, top - r * TILT * 0.7f, cx + r * 0.7f, top + r * TILT * 0.7f, paint(0x30A08050))
+    // Zwei Wachstropfen, die am Rand heruntergelaufen sind.
+    for ((dx, len) in listOf(-0.55f to 1.6f, 0.35f to 0.9f)) {
+        val x = cx + dx * r
+        val y0 = top + r * TILT * 0.8f
+        val drip = Path().apply {
+            moveTo(x - 0.16f * c, y0)
+            lineTo(x - 0.12f * c, y0 + len * rise)
+            quadTo(x, y0 + len * rise + 0.3f * c, x + 0.12f * c, y0 + len * rise)
+            lineTo(x + 0.16f * c, y0)
+            close()
+        }
+        drawPath(drip, paint(0xFFF8F0DA.toInt()))
+        drawPath(drip, stroke(0x30705030, 0.05f * c))
+    }
+    // Docht, leicht gebogen und verkohlt.
+    val wick = CANDLE_WICK * rise
+    drawPath(Path().apply {
+        moveTo(cx, top)
+        quadTo(cx + 0.05f * c, top - wick * 0.6f, cx + 0.12f * c, top - wick)
+    }, stroke(0xFF2A1E14.toInt(), 0.14f * c))
 }
 
 // ------------------------------------------------------------------ Tintenfass und Feder

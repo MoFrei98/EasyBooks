@@ -57,7 +57,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -82,6 +85,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -92,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.easybooks.ui.LocalBookFlight
 import com.example.easybooks.R
 import com.example.easybooks.data.Book
 import com.example.easybooks.data.BookFilter
@@ -799,13 +804,16 @@ private fun BookCard(
     var menuOpen by remember { mutableStateOf(false) }
     // Die Schrift steht direkt vor der Bücherwand: ein weicher Lichthof hält sie lesbar.
     val dark = LocalDarkTheme.current
+    // Fliegt das Buch gerade zum Lesetisch oder zurück, bleibt sein Platz im Regal leer.
+    val away = LocalBookFlight.current?.hides(book.uuid) == true
+    val present by animateFloatAsState(if (away) 0f else 1f, tween(SHELF_FADE_MS), label = "away")
     Column(
         Modifier
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
             .padding(8.dp)
     ) {
-        Box {
+        Box(Modifier.graphicsLayer { alpha = present }) {
             LeatherFrame(Modifier.fillMaxWidth()) {
                 CoverImage(
                     book = book,
@@ -813,6 +821,7 @@ private fun BookCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.707f),
+                    flies = true,
                 )
             }
             // Gelesene Bücher tragen oben rechts ein Wachssiegel, das über die Ecke hinaussteht.
@@ -898,15 +907,23 @@ private fun BookCard(
 }
 
 @Composable
-private fun CoverImage(book: Book, file: File, modifier: Modifier = Modifier) {
+private fun CoverImage(book: Book, file: File, modifier: Modifier = Modifier, flies: Boolean = false) {
     // pageCount ändert sich, sobald ein neu gefundenes Buch sein Cover bekommen hat.
     val cover by produceState<ImageBitmap?>(null, file.path, book.pageCount) {
         value = withContext(Dispatchers.IO) {
             runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
         }
     }
+    // Mit [flies] kann das Cover beim Öffnen aus dem Regal zum Lesetisch fliegen (siehe [BookFlight]).
+    val flight = if (flies) LocalBookFlight.current else null
+    if (flight != null) {
+        DisposableEffect(flight, book.uuid) { onDispose { flight.forget(book.uuid) } }
+        LaunchedEffect(flight, book.uuid, cover) { cover?.let { flight.shelve(book.uuid, cover = it) } }
+    }
     Box(
-        modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier
+            .then(if (flight != null) Modifier.onGloballyPositioned { flight.shelve(book.uuid, coords = it) } else Modifier)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         val bitmap = cover
@@ -991,3 +1008,6 @@ internal class WallScroll : NestedScrollConnection {
         val Saver = Saver<WallScroll, Float>(save = { it.offset }, restore = { WallScroll().apply { offset = it } })
     }
 }
+
+/** So schnell leert sich ein Platz im Regal, wenn das Buch davonfliegt, und füllt sich wieder. */
+private const val SHELF_FADE_MS = 200
