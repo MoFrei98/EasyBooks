@@ -25,9 +25,9 @@
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/library.png" height="400" alt="Library in front of a softly blurred wall of books">
+  <img src="docs/screenshots/library.png" height="400" alt="Library in front of a softly blurred wall of books: folders as shelf boards, a finished book with a wax seal">
   &nbsp;
-  <img src="docs/screenshots/reading.png" height="400" alt="An open book on the desk, with an inkwell, a quill and a sealed letter">
+  <img src="docs/screenshots/reading.png" height="400" alt="An open book on the desk, with a pair of spectacles beside the left page">
   &nbsp;
   <img src="docs/screenshots/page-turn.png" height="400" alt="Turning an aged page">
 </p>
