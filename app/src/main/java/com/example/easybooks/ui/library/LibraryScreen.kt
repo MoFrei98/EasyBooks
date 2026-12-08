@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,14 +90,13 @@ import com.example.easybooks.data.Book
 import com.example.easybooks.data.BookFilter
 import com.example.easybooks.data.FolderPaths
 import com.example.easybooks.data.LibrarySort
-import androidx.compose.foundation.border
+import com.example.easybooks.data.ReadState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import com.example.easybooks.ui.theme.BrassBrush
 import com.example.easybooks.ui.theme.EasyBooksType
 import com.example.easybooks.ui.theme.Fleur
 import com.example.easybooks.ui.theme.FlourishDivider
@@ -108,8 +107,9 @@ import com.example.easybooks.ui.theme.Palette
 import com.example.easybooks.ui.theme.Plaque
 import com.example.easybooks.ui.theme.PlaqueStyle
 import com.example.easybooks.ui.theme.RibbonProgress
+import com.example.easybooks.ui.theme.Scene
+import com.example.easybooks.ui.theme.SceneBackdrop
 import com.example.easybooks.ui.theme.Textures
-import com.example.easybooks.ui.theme.parchmentBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -153,125 +153,127 @@ fun LibraryScreen(
     // Später deklariert = hat Vorrang: zuerst die Suche schließen, dann eine Ebene hoch.
     BackHandler(enabled = searchOpen) { vm.closeSearch() }
 
-    val dark = LocalDarkTheme.current
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.parchmentBackground(dark),
-        topBar = {
-            if (searchOpen) {
-                SearchTopBar(
-                    query = ui?.query.orEmpty(),
-                    onQueryChange = vm::setQuery,
-                    onClose = vm::closeSearch,
-                )
-            } else LeatherTopBar(
-                title = {
-                    Column {
-                        Text(
-                            if (inFolder) FolderPaths.name(ui!!.path) else stringResource(R.string.library_title),
-                            style = EasyBooksType.screenTitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (inFolder && FolderPaths.depth(ui!!.path) > 1) {
+    Box(Modifier.fillMaxSize()) {
+        // Hinter der Bibliothek steht eine Bücherwand, leicht unscharf (issue #43).
+        SceneBackdrop(Scene.LIBRARY)
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            topBar = {
+                if (searchOpen) {
+                    SearchTopBar(
+                        query = ui?.query.orEmpty(),
+                        onQueryChange = vm::setQuery,
+                        onClose = vm::closeSearch,
+                    )
+                } else LeatherTopBar(
+                    title = {
+                        Column {
                             Text(
-                                FolderPaths.parent(ui.path).replace("/", " › "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Palette.BrassLight.copy(alpha = 0.75f),
+                                if (inFolder) FolderPaths.name(ui!!.path) else stringResource(R.string.library_title),
+                                style = EasyBooksType.screenTitle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (inFolder && FolderPaths.depth(ui!!.path) > 1) {
+                                Text(
+                                    FolderPaths.parent(ui.path).replace("/", " › "),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Palette.BrassLight.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                    }
-                },
-                navigationIcon = {
-                    if (inFolder) {
-                        IconButton(onClick = { vm.navigateUp() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    },
+                    navigationIcon = {
+                        if (inFolder) {
+                            IconButton(onClick = { vm.navigateUp() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                            }
                         }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = vm::openSearch) {
-                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
-                    }
-                    topBarActions()
-                    LibraryMenu(
-                        sort = ui?.sort ?: LibrarySort.RECENT,
-                        hasLibraryFolder = ui?.hasLibraryFolder == true,
-                        onNewFolder = {
-                            dialog = if (ui?.hasLibraryFolder == true) LibraryDialog.CreateFolder()
-                            else LibraryDialog.ChooseLibraryFolder
-                        },
-                        onSort = vm::setSort,
-                        onRefresh = vm::refresh,
-                    )
-                },
-            )
-        },
-        floatingActionButton = {
-            if (ui != null && !searchOpen && (ui.totalBooks > 0 || ui.folders.isNotEmpty() || inFolder)) {
-                Plaque(
-                    text = stringResource(R.string.add_pdf),
-                    onClick = pickPdf,
-                    icon = Icons.Filled.Add,
-                )
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = vm::refresh,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                if (ui != null && ui.totalBooks > 0) {
-                    FilterChips(filter = ui.filter, onFilter = vm::setFilter)
-                }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    when {
-                        ui == null -> Unit
-                        ui.books.isEmpty() && ui.folders.isEmpty() -> when {
-                            ui.searching -> NoResults(
-                                text = stringResource(R.string.no_results, ui.query.orEmpty().trim()),
-                            )
-                            ui.filter != BookFilter.ALL && ui.totalBooks > 0 -> NoResults(
-                                text = stringResource(R.string.no_filter_results),
-                                action = stringResource(R.string.reset_filter),
-                                onAction = { vm.setFilter(BookFilter.ALL) },
-                            )
-                            else -> EmptyState(
-                                inFolder = inFolder,
-                                hasLibraryFolder = ui.hasLibraryFolder,
-                                onAdd = pickPdf,
-                                onChooseLibraryFolder = { dialog = LibraryDialog.ChooseLibraryFolder },
-                            )
+                    },
+                    actions = {
+                        IconButton(onClick = vm::openSearch) {
+                            Icon(painterResource(R.drawable.ic_spectacles), contentDescription = stringResource(R.string.search))
                         }
-                        else -> LibraryGrid(
-                            ui = ui,
-                            vm = vm,
-                            onOpenBook = onOpenBook,
-                            onDialog = { dialog = it },
+                        topBarActions()
+                        LibraryMenu(
+                            sort = ui?.sort ?: LibrarySort.RECENT,
+                            hasLibraryFolder = ui?.hasLibraryFolder == true,
+                            onNewFolder = {
+                                dialog = if (ui?.hasLibraryFolder == true) LibraryDialog.CreateFolder()
+                                else LibraryDialog.ChooseLibraryFolder
+                            },
+                            onSort = vm::setSort,
+                            onRefresh = vm::refresh,
                         )
+                    },
+                )
+            },
+            floatingActionButton = {
+                if (ui != null && !searchOpen && (ui.totalBooks > 0 || ui.folders.isNotEmpty() || inFolder)) {
+                    Plaque(
+                        text = stringResource(R.string.add_pdf),
+                        onClick = pickPdf,
+                        icon = Icons.Filled.Add,
+                    )
+                }
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { padding ->
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = vm::refresh,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    if (ui != null && ui.totalBooks > 0) {
+                        FilterChips(filter = ui.filter, onFilter = vm::setFilter)
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        when {
+                            ui == null -> Unit
+                            ui.books.isEmpty() && ui.folders.isEmpty() -> when {
+                                ui.searching -> NoResults(
+                                    text = stringResource(R.string.no_results, ui.query.orEmpty().trim()),
+                                )
+                                ui.filter != BookFilter.ALL && ui.totalBooks > 0 -> NoResults(
+                                    text = stringResource(R.string.no_filter_results),
+                                    action = stringResource(R.string.reset_filter),
+                                    onAction = { vm.setFilter(BookFilter.ALL) },
+                                )
+                                else -> EmptyState(
+                                    inFolder = inFolder,
+                                    hasLibraryFolder = ui.hasLibraryFolder,
+                                    onAdd = pickPdf,
+                                    onChooseLibraryFolder = { dialog = LibraryDialog.ChooseLibraryFolder },
+                                )
+                            }
+                            else -> LibraryGrid(
+                                ui = ui,
+                                vm = vm,
+                                onOpenBook = onOpenBook,
+                                onDialog = { dialog = it },
+                            )
+                        }
                     }
                 }
-            }
-            if (busy) {
-                LinearProgressIndicator(
-                    color = Palette.Brass,
-                    trackColor = Palette.Brass.copy(alpha = 0.2f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter),
-                )
+                if (busy) {
+                    LinearProgressIndicator(
+                        color = Palette.Brass,
+                        trackColor = Palette.Brass.copy(alpha = 0.2f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter),
+                    )
+                }
             }
         }
     }
@@ -494,7 +496,7 @@ private fun NoResults(text: String, action: String? = null, onAction: () -> Unit
     ) {
         Spacer(Modifier.height(80.dp))
         Icon(
-            Icons.Filled.Search,
+            painterResource(R.drawable.ic_spectacles),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(56.dp),
@@ -647,25 +649,25 @@ private fun FolderCard(
 }
 
 /**
- * Ein Ordner als Regalfach aus Holz: Bis zu drei Bücher stehen auf dem Regalboden,
- * oben rechts zeigt ein Messingschild die Anzahl.
+ * Ein Ordner als schmales Regalbrett: Bis zu drei Bücher stehen darauf, dahinter scheint der
+ * Hintergrund der Bibliothek durch wie bei einzelnen Büchern. So fallen Ordner nicht stärker auf
+ * als Bücher; wie viele darin stehen, steht unter dem Namen.
  */
 @Composable
 private fun ShelfCompartment(tile: FolderTile, coverFile: (Book) -> File) {
     val dark = LocalDarkTheme.current
-    val shape = RoundedCornerShape(4.dp)
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .aspectRatio(0.707f)
-            .shadow(4.dp, shape, clip = false)
-            .clip(shape)
-            .drawBehind { drawShelf(dark, board = BoardHeight.toPx()) },
+            .drawBehind { drawPlank(dark, board = BoardHeight.toPx(), ledge = LedgeHeight.toPx()) },
     ) {
         if (tile.covers.isEmpty()) {
             Fleur(
-                Palette.BrassLight.copy(alpha = 0.3f),
-                Modifier.align(Alignment.Center),
+                (if (dark) Palette.BrassLight else Palette.Saddle).copy(alpha = 0.35f),
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = BoardHeight + 18.dp),
                 width = 34.dp,
             )
         } else {
@@ -673,7 +675,7 @@ private fun ShelfCompartment(tile: FolderTile, coverFile: (Book) -> File) {
             val placements = when (tile.covers.size) {
                 1 -> listOf(0f to 0f)
                 2 -> listOf(-0.17f to -3f, 0.17f to 3f)
-                else -> listOf(-0.27f to -4f, 0.27f to 4f, 0f to 0f)
+                else -> listOf(-0.24f to -4f, 0.24f to 4f, 0f to 0f)
             }
             val order = if (tile.covers.size >= 3) listOf(0, 2, 1) else tile.covers.indices.toList()
             val shift = with(LocalDensity.current) { maxWidth.toPx() }
@@ -685,8 +687,9 @@ private fun ShelfCompartment(tile: FolderTile, coverFile: (Book) -> File) {
                     file = coverFile(book),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = BoardHeight + 1.dp)
-                        .fillMaxWidth(0.5f)
+                        // Die Bücher stehen auf der Oberseite des Bretts, nicht davor.
+                        .padding(bottom = BoardHeight - LedgeHeight / 2)
+                        .fillMaxWidth(0.52f)
                         .aspectRatio(0.707f)
                         .graphicsLayer {
                             translationX = shift * dx
@@ -697,65 +700,50 @@ private fun ShelfCompartment(tile: FolderTile, coverFile: (Book) -> File) {
                 )
             }
         }
-        // Messingschild mit der Anzahl der Bücher
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 9.dp, end = 9.dp)
-                .shadow(2.dp, RoundedCornerShape(5.dp), clip = false)
-                .clip(RoundedCornerShape(5.dp))
-                .background(BrassBrush)
-                .border(1.dp, Palette.BrassDark, RoundedCornerShape(5.dp))
-                .padding(horizontal = 7.dp, vertical = 2.dp),
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_folder),
-                contentDescription = null,
-                tint = Palette.OnBrass,
-                modifier = Modifier.size(13.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            // Zahlen in Alegreya: In den alten Fell-Typen sieht die 1 wie ein I aus.
-            Text(
-                tile.bookCount.toString(),
-                style = MaterialTheme.typography.labelMedium,
-                color = Palette.OnBrass,
-            )
-        }
     }
 }
 
-/** Höhe des Regalbodens im Regalfach. */
-private val BoardHeight = 13.dp
+/** Höhe des Regalbretts (Vorderkante und Oberseite). */
+private val BoardHeight = 12.dp
 
-/** Holzfach: Rückwand, Seitenwände mit Schatten und ein Regalboden. */
-private fun DrawScope.drawShelf(dark: Boolean, board: Float) {
-    drawRect(Textures.woodBrush)
-    // Rückwand liegt tiefer: oben und an den Seiten im Schatten.
+/** Davon die Oberseite, auf der die Bücher stehen. */
+private val LedgeHeight = 4.dp
+
+/** Schmales Holzbrett am unteren Rand mit Schatten an der Wand darunter. */
+private fun DrawScope.drawPlank(dark: Boolean, board: Float, ledge: Float) {
+    val top = size.height - board
+    val inset = 2.dp.toPx()
+    // Schatten des Bretts auf der Wand dahinter
     drawRect(
         Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = 0.5f),
-            0.45f to Color.Black.copy(alpha = 0.15f),
-            1f to Color.Black.copy(alpha = 0.32f),
-        )
+            0f to Color.Black.copy(alpha = 0.32f),
+            1f to Color.Transparent,
+            startY = size.height,
+            endY = size.height + 7.dp.toPx(),
+        ),
+        topLeft = Offset(inset, size.height),
+        size = Size(size.width - 2 * inset, 7.dp.toPx()),
     )
-    val wall = 5.dp.toPx()
-    drawRect(Palette.WoodLight, size = Size(wall, size.height))
-    drawRect(Palette.WoodLight, topLeft = Offset(size.width - wall, 0f), size = Size(wall, size.height))
-    drawRect(Palette.WoodLight, size = Size(size.width, wall))
-    drawRect(Color.Black.copy(alpha = 0.35f), topLeft = Offset(wall, wall), size = Size(3.dp.toPx(), size.height))
-    drawRect(Color.Black.copy(alpha = 0.3f), topLeft = Offset(wall, wall), size = Size(size.width - 2 * wall, 3.dp.toPx()))
-    // Regalboden
-    val top = size.height - board
+    // Oberseite, von schräg oben gesehen
     drawRect(
-        Brush.verticalGradient(listOf(Color(0xFF8A5530), Color(0xFF5A331D)), startY = top, endY = size.height),
+        Brush.verticalGradient(listOf(Color(0xFF9C6A3E), Color(0xFFB98654)), startY = top, endY = top + ledge),
         topLeft = Offset(0f, top),
-        size = Size(size.width, board),
+        size = Size(size.width, ledge),
     )
-    drawRect(Color(0xFFB07A48), topLeft = Offset(0f, top), size = Size(size.width, 1.dp.toPx()))
-    drawRect(Textures.grainBrush, alpha = 0.8f)
-    if (dark) drawRect(Color.Black.copy(alpha = 0.22f))
+    // Vorderkante
+    drawRect(Textures.woodBrush, topLeft = Offset(0f, top + ledge), size = Size(size.width, board - ledge))
+    drawRect(
+        Brush.verticalGradient(
+            listOf(Color(0xFF8A5530).copy(alpha = 0.55f), Color(0xFF3E2213).copy(alpha = 0.75f)),
+            startY = top + ledge,
+            endY = size.height,
+        ),
+        topLeft = Offset(0f, top + ledge),
+        size = Size(size.width, board - ledge),
+    )
+    drawRect(Color(0xFFD9A874).copy(alpha = 0.7f), topLeft = Offset(0f, top + ledge), size = Size(size.width, 1.dp.toPx()))
+    drawRect(Textures.grainBrush, topLeft = Offset(0f, top), size = Size(size.width, board), alpha = 0.8f)
+    if (dark) drawRect(Color.Black.copy(alpha = 0.25f), topLeft = Offset(0f, top), size = Size(size.width, board))
 }
 
 // ------------------------------------------------------------------- Bücher
@@ -778,14 +766,24 @@ private fun BookCard(
             .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
             .padding(8.dp)
     ) {
-        LeatherFrame(Modifier.fillMaxWidth()) {
-            CoverImage(
-                book = book,
-                file = coverFile,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.707f),
-            )
+        Box {
+            LeatherFrame(Modifier.fillMaxWidth()) {
+                CoverImage(
+                    book = book,
+                    file = coverFile,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.707f),
+                )
+            }
+            // Gelesene Bücher tragen oben rechts ein Wachssiegel, das über die Ecke hinaussteht.
+            if (book.readState == ReadState.FINISHED) {
+                FinishedSeal(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 6.dp, y = (-6).dp)
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.Top) {

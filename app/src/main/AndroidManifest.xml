@@ -44,6 +44,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Einstellungen als eigener Bildschirm vor dem Schreibtisch in der Bibliothek -->
+        <activity
+            android:name=".ui.settings.SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.EasyBooks" />
+
         <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
