@@ -29,6 +29,7 @@ import com.example.easybooks.ui.theme.Plaque
 import com.example.easybooks.ui.theme.PlaqueStyle
 import com.example.easybooks.ui.theme.SegmentedPlaques
 import com.example.easybooks.ui.theme.brassSwitchColors
+import com.example.easybooks.update.UpdateMode
 
 @Composable
 fun SettingsDialog(
@@ -38,6 +39,9 @@ fun SettingsDialog(
     onViewChange: (ReadingView) -> Unit,
     onPageTurnSoundChange: (Boolean) -> Unit,
     onChooseLibraryFolder: () -> Unit,
+    installedVersion: String,
+    onUpdatesChange: (UpdateMode) -> Unit,
+    onCheckUpdates: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     OrnateDialog(
@@ -117,6 +121,40 @@ fun SettingsDialog(
                 checked = settings.pageTurnSound,
                 onCheckedChange = onPageTurnSoundChange,
             )
+
+            SectionTitle(stringResource(R.string.settings_updates))
+            SegmentedPlaques(
+                options = listOf(
+                    UpdateMode.OFF to stringResource(R.string.updates_off),
+                    UpdateMode.NOTIFY to stringResource(R.string.updates_notify),
+                    UpdateMode.AUTO to stringResource(R.string.updates_auto),
+                ),
+                selected = settings.updates,
+                onSelect = onUpdatesChange,
+            )
+            Hint(
+                stringResource(
+                    when (settings.updates) {
+                        UpdateMode.OFF -> R.string.updates_off_hint
+                        UpdateMode.NOTIFY -> R.string.updates_notify_hint
+                        UpdateMode.AUTO -> R.string.updates_auto_hint
+                    }
+                )
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Text(
+                    stringResource(R.string.updates_installed, installedVersion),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Plaque(
+                    text = stringResource(R.string.updates_check_now),
+                    onClick = onCheckUpdates,
+                    style = PlaqueStyle.OUTLINE,
+                    small = true,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+            }
         }
     }
 }

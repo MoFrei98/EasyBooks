@@ -107,6 +107,31 @@
     <string name="page_turn_sound_hint">Papierrascheln beim Umblättern. Lautstärke über die Medienlautstärke.</string>
     <string name="done">Fertig</string>
 
+    <!-- Updates -->
+    <string name="settings_updates">Updates</string>
+    <string name="updates_off">Aus</string>
+    <string name="updates_notify">Melden</string>
+    <string name="updates_auto">Automatisch</string>
+    <string name="updates_off_hint">Easy Books geht nicht ins Internet. Nach neuen Versionen suchst du selbst.</string>
+    <string name="updates_notify_hint">Sucht beim Start auf GitHub nach einer neuen Version und bietet sie an.</string>
+    <string name="updates_auto_hint">Lädt neue Versionen beim Start von GitHub und installiert sie, wenn du die App verlässt.</string>
+    <string name="updates_installed">Installiert: Version %1$s</string>
+    <string name="updates_check_now">Jetzt suchen</string>
+    <string name="update_title">Neue Version</string>
+    <string name="update_checking">Suche auf GitHub nach einer neuen Version …</string>
+    <string name="update_up_to_date">Du hast die neueste Version (%1$s).</string>
+    <string name="update_available">Version %1$s ist da. Installiert ist %2$s.</string>
+    <string name="update_downloading">Version %1$s wird geladen …</string>
+    <string name="update_ready">Version %1$s ist geladen und bereit.</string>
+    <string name="update_ready_hint">Android fragt beim ersten Update einmal nach. Danach installiert Easy Books Updates ohne Rückfrage.</string>
+    <string name="update_permission">Damit Easy Books sich selbst aktualisieren kann, erlaube in den Android-Einstellungen „Apps aus dieser Quelle zulassen“.</string>
+    <string name="update_installing">Version %1$s wird installiert. Easy Books schließt sich dabei, öffne es danach einfach wieder.</string>
+    <string name="update_install">Installieren</string>
+    <string name="update_allow">Erlauben</string>
+    <string name="update_later">Später</string>
+    <string name="update_failed_title">Update</string>
+    <string name="update_release_page">Alle Versionen auf GitHub</string>
+
     <!-- Fehler -->
     <string name="error_open">Die PDF konnte nicht geöffnet werden. Ist sie beschädigt oder passwortgeschützt?</string>
     <string name="error_missing">Die Datei ist nicht mehr erreichbar. Wurde sie verschoben oder gelöscht?</string>

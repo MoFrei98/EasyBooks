@@ -6,7 +6,7 @@
 
 <p align="center">
   Read PDFs like a book – with real page turns, folders, search and dark mode.<br>
-  For Android and iPhone. Free, no account, fully offline.
+  For Android and iPhone. Free, no account, works offline.
 </p>
 
 <p align="center">
@@ -47,7 +47,8 @@
 - **Dark mode** for the app and the pages – on Android a library by night, with dark wood and warm brass.
 - **Picks up where you left off** in every book.
 - **Open PDFs from other apps** with *Open with* (Android) or *Share* (iPhone).
-- **Private.** No account, no ads, no tracking, and no internet connection at all.
+- **Updates from GitHub, if you like** (Android): Easy Books can look for new versions here and install them by itself. Off by default.
+- **Private.** No account, no ads, no tracking. No internet connection unless you turn on update checks.
 
 ## Install on Android
 
@@ -59,6 +60,13 @@ You need Android 8.0 or newer.
 4. If Google Play Protect warns about an unknown app, tap **More details → Install anyway**. The warning appears because the app does not come from the Play Store.
 
 **Updating:** download the new version and install it over the old one. Your library, reading progress and settings are kept. This also works if you still have the app under its old name **EBF**.
+
+**Automatic updates (from version 1.7):** in the settings under **Updates**, choose
+- **Aus** (off, the default): Easy Books never goes online. **Jetzt suchen** (check now) looks for a new version once.
+- **Melden** (notify): on every start Easy Books asks GitHub for a new version and offers to install it.
+- **Automatisch** (automatic): on start Easy Books downloads a new version and installs it as soon as you leave the app, so it never restarts while you read.
+
+The first time, Android asks you to allow Easy Books to install apps (**Allow from this source**) and to confirm the update. From then on, on Android 12 or newer, updates install without asking. Easy Books only installs a new version of itself, signed with the same key.
 
 ## Install on iPhone
 
@@ -89,7 +97,7 @@ Easy Books is not in the App Store. Apple only lets an iPhone run apps that are 
 
 ## Privacy
 
-Easy Books works completely offline. The Android app has no internet permission, and the iPhone app contains no network code. There is no account, no analytics, no ads and no crash reporting. Your library and reading progress are stored only on your device, and your PDFs stay normal files in your folder.
+Easy Books works offline. On Android, the only network access is the optional update check (**Updates** in the settings, off by default): it asks `api.github.com` for the releases of this repository and downloads the new APK from GitHub. Nothing about you or your books is sent. The iPhone app contains no network code. There is no account, no analytics, no ads and no crash reporting. Your library and reading progress are stored only on your device, and your PDFs stay normal files in your folder.
 
 ## Support
 
