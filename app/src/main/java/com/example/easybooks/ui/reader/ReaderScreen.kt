@@ -48,6 +48,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -612,7 +613,15 @@ private fun PagedReader(
     val places = remember { BookPlaces() }
     // Beim Zuschlagen bleibt alles auf dem Tisch liegen, während das Buch kleiner wird.
     val closed by remember { derivedStateOf { !opening && (shut.value > 0f || front.value > 0f || closing.value > 0f) } }
-    val turnFrom = remember(pagerState) { { pagerState.settledPage } }
+    // Seite, auf der das Blättern begann: Dort lag der Pager zuletzt still. Nicht settledPage, das
+    // springt schon beim Loslassen des Fingers aufs Ziel, mitten im Umblättern; dann hielte das Buch
+    // den Rest für ein Zurückblättern und der Blick spränge auf die linke Seite.
+    var restingPage by remember(pagerState) { mutableIntStateOf(pagerState.currentPage) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { if (pagerState.isScrollInProgress) null else pagerState.currentPage }
+            .collect { page -> if (page != null) restingPage = page }
+    }
+    val turnFrom = remember(pagerState) { { restingPage } }
     // Aufgeschlagenes Buch mit Umblättern: Das Buch liegt still, der Blick wandert (siehe [OpenBook]).
     val openBook = if (spread && bookPages) {
         remember(pagerState, coverFirst, backCover) {
@@ -620,7 +629,7 @@ private fun PagedReader(
                 coverFirst = coverFirst,
                 backCover = backCover,
                 position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
-                from = { pagerState.settledPage },
+                from = turnFrom,
             )
         }
     } else null
