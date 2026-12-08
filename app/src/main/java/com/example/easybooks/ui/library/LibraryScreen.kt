@@ -108,8 +108,9 @@ import com.example.easybooks.ui.theme.Palette
 import com.example.easybooks.ui.theme.Plaque
 import com.example.easybooks.ui.theme.PlaqueStyle
 import com.example.easybooks.ui.theme.RibbonProgress
+import com.example.easybooks.ui.theme.Scene
+import com.example.easybooks.ui.theme.SceneBackdrop
 import com.example.easybooks.ui.theme.Textures
-import com.example.easybooks.ui.theme.parchmentBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -153,125 +154,127 @@ fun LibraryScreen(
     // Später deklariert = hat Vorrang: zuerst die Suche schließen, dann eine Ebene hoch.
     BackHandler(enabled = searchOpen) { vm.closeSearch() }
 
-    val dark = LocalDarkTheme.current
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.parchmentBackground(dark),
-        topBar = {
-            if (searchOpen) {
-                SearchTopBar(
-                    query = ui?.query.orEmpty(),
-                    onQueryChange = vm::setQuery,
-                    onClose = vm::closeSearch,
-                )
-            } else LeatherTopBar(
-                title = {
-                    Column {
-                        Text(
-                            if (inFolder) FolderPaths.name(ui!!.path) else stringResource(R.string.library_title),
-                            style = EasyBooksType.screenTitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (inFolder && FolderPaths.depth(ui!!.path) > 1) {
+    Box(Modifier.fillMaxSize()) {
+        // Hinter der Bibliothek steht eine Bücherwand, leicht unscharf (issue #43).
+        SceneBackdrop(Scene.LIBRARY)
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            topBar = {
+                if (searchOpen) {
+                    SearchTopBar(
+                        query = ui?.query.orEmpty(),
+                        onQueryChange = vm::setQuery,
+                        onClose = vm::closeSearch,
+                    )
+                } else LeatherTopBar(
+                    title = {
+                        Column {
                             Text(
-                                FolderPaths.parent(ui.path).replace("/", " › "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Palette.BrassLight.copy(alpha = 0.75f),
+                                if (inFolder) FolderPaths.name(ui!!.path) else stringResource(R.string.library_title),
+                                style = EasyBooksType.screenTitle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (inFolder && FolderPaths.depth(ui!!.path) > 1) {
+                                Text(
+                                    FolderPaths.parent(ui.path).replace("/", " › "),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Palette.BrassLight.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                    }
-                },
-                navigationIcon = {
-                    if (inFolder) {
-                        IconButton(onClick = { vm.navigateUp() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    },
+                    navigationIcon = {
+                        if (inFolder) {
+                            IconButton(onClick = { vm.navigateUp() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                            }
                         }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = vm::openSearch) {
-                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
-                    }
-                    topBarActions()
-                    LibraryMenu(
-                        sort = ui?.sort ?: LibrarySort.RECENT,
-                        hasLibraryFolder = ui?.hasLibraryFolder == true,
-                        onNewFolder = {
-                            dialog = if (ui?.hasLibraryFolder == true) LibraryDialog.CreateFolder()
-                            else LibraryDialog.ChooseLibraryFolder
-                        },
-                        onSort = vm::setSort,
-                        onRefresh = vm::refresh,
-                    )
-                },
-            )
-        },
-        floatingActionButton = {
-            if (ui != null && !searchOpen && (ui.totalBooks > 0 || ui.folders.isNotEmpty() || inFolder)) {
-                Plaque(
-                    text = stringResource(R.string.add_pdf),
-                    onClick = pickPdf,
-                    icon = Icons.Filled.Add,
-                )
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = vm::refresh,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                if (ui != null && ui.totalBooks > 0) {
-                    FilterChips(filter = ui.filter, onFilter = vm::setFilter)
-                }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    when {
-                        ui == null -> Unit
-                        ui.books.isEmpty() && ui.folders.isEmpty() -> when {
-                            ui.searching -> NoResults(
-                                text = stringResource(R.string.no_results, ui.query.orEmpty().trim()),
-                            )
-                            ui.filter != BookFilter.ALL && ui.totalBooks > 0 -> NoResults(
-                                text = stringResource(R.string.no_filter_results),
-                                action = stringResource(R.string.reset_filter),
-                                onAction = { vm.setFilter(BookFilter.ALL) },
-                            )
-                            else -> EmptyState(
-                                inFolder = inFolder,
-                                hasLibraryFolder = ui.hasLibraryFolder,
-                                onAdd = pickPdf,
-                                onChooseLibraryFolder = { dialog = LibraryDialog.ChooseLibraryFolder },
-                            )
+                    },
+                    actions = {
+                        IconButton(onClick = vm::openSearch) {
+                            Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
                         }
-                        else -> LibraryGrid(
-                            ui = ui,
-                            vm = vm,
-                            onOpenBook = onOpenBook,
-                            onDialog = { dialog = it },
+                        topBarActions()
+                        LibraryMenu(
+                            sort = ui?.sort ?: LibrarySort.RECENT,
+                            hasLibraryFolder = ui?.hasLibraryFolder == true,
+                            onNewFolder = {
+                                dialog = if (ui?.hasLibraryFolder == true) LibraryDialog.CreateFolder()
+                                else LibraryDialog.ChooseLibraryFolder
+                            },
+                            onSort = vm::setSort,
+                            onRefresh = vm::refresh,
                         )
+                    },
+                )
+            },
+            floatingActionButton = {
+                if (ui != null && !searchOpen && (ui.totalBooks > 0 || ui.folders.isNotEmpty() || inFolder)) {
+                    Plaque(
+                        text = stringResource(R.string.add_pdf),
+                        onClick = pickPdf,
+                        icon = Icons.Filled.Add,
+                    )
+                }
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { padding ->
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = vm::refresh,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    if (ui != null && ui.totalBooks > 0) {
+                        FilterChips(filter = ui.filter, onFilter = vm::setFilter)
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        when {
+                            ui == null -> Unit
+                            ui.books.isEmpty() && ui.folders.isEmpty() -> when {
+                                ui.searching -> NoResults(
+                                    text = stringResource(R.string.no_results, ui.query.orEmpty().trim()),
+                                )
+                                ui.filter != BookFilter.ALL && ui.totalBooks > 0 -> NoResults(
+                                    text = stringResource(R.string.no_filter_results),
+                                    action = stringResource(R.string.reset_filter),
+                                    onAction = { vm.setFilter(BookFilter.ALL) },
+                                )
+                                else -> EmptyState(
+                                    inFolder = inFolder,
+                                    hasLibraryFolder = ui.hasLibraryFolder,
+                                    onAdd = pickPdf,
+                                    onChooseLibraryFolder = { dialog = LibraryDialog.ChooseLibraryFolder },
+                                )
+                            }
+                            else -> LibraryGrid(
+                                ui = ui,
+                                vm = vm,
+                                onOpenBook = onOpenBook,
+                                onDialog = { dialog = it },
+                            )
+                        }
                     }
                 }
-            }
-            if (busy) {
-                LinearProgressIndicator(
-                    color = Palette.Brass,
-                    trackColor = Palette.Brass.copy(alpha = 0.2f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter),
-                )
+                if (busy) {
+                    LinearProgressIndicator(
+                        color = Palette.Brass,
+                        trackColor = Palette.Brass.copy(alpha = 0.2f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter),
+                    )
+                }
             }
         }
     }

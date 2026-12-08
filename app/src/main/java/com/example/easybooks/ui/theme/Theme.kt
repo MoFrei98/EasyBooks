@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.example.easybooks.data.ThemeMode
 
 /** True, wenn die App gerade im dunklen Design läuft. */
 val LocalDarkTheme = staticCompositionLocalOf { false }
@@ -22,12 +23,15 @@ val LocalReaderColors = staticCompositionLocalOf { AgedLightReaderColors }
  *
  * @param decorated Verzierte Schriften (sonst Systemschrift)
  * @param agedPaper Buchseiten im Reader sehen alt aus
+ * @param darkBackdrop Unten liegt auch im hellen Design ein dunkler Hintergrund (Schreibtisch):
+ *   helle Symbole in der Navigationsleiste.
  */
 @Composable
 fun EasyBooksTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     decorated: Boolean = true,
     agedPaper: Boolean = true,
+    darkBackdrop: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
@@ -37,7 +41,7 @@ fun EasyBooksTheme(
             WindowCompat.getInsetsController(window, view).apply {
                 // Oben liegt immer eine dunkle Lederleiste: helle Symbole.
                 isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme && !darkBackdrop
             }
         }
     }
@@ -54,4 +58,12 @@ fun EasyBooksTheme(
             content = content,
         )
     }
+}
+
+/** Dunkles Design ja oder nein, nach der Einstellung [mode]. */
+@Composable
+fun isDarkTheme(mode: ThemeMode): Boolean = when (mode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
 }

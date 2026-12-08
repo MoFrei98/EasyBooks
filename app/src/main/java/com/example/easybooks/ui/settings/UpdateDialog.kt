@@ -10,12 +10,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.easybooks.R
 import com.example.easybooks.update.ReleaseInfo
+import com.example.easybooks.update.UpdateManager
 import com.example.easybooks.update.UpdateState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.easybooks.ui.theme.DialogConfirmButton
 import com.example.easybooks.ui.theme.DialogDismissButton
 import com.example.easybooks.ui.theme.OrnateDialog
@@ -106,3 +109,18 @@ internal fun plainNotes(markdown: String): String =
         .replace("`", "")
         .replace(Regex("\n{3,}"), "\n\n")
         .trim()
+
+/** Zeigt den Update-Dialog, solange die Update-Suche etwas mitzuteilen hat (Bibliothek, Reader, Einstellungen). */
+@Composable
+fun UpdatePrompt(updates: UpdateManager) {
+    val state by updates.state.collectAsStateWithLifecycle()
+    val visible by updates.dialogVisible.collectAsStateWithLifecycle()
+    if (visible && state != UpdateState.Idle) {
+        UpdateDialog(
+            state = state,
+            installedVersion = updates.installedVersion,
+            onInstall = updates::installNow,
+            onDismiss = updates::dismissDialog,
+        )
+    }
+}

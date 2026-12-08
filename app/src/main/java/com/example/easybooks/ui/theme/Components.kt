@@ -363,23 +363,7 @@ internal fun OrnateDialog(
                     .shadow(18.dp, RectangleShape, clip = false)
                     .brassCorners(22.dp, overhang = 5.dp)
                     .parchmentBackground(dark)
-                    .drawWithContent {
-                        drawContent()
-                        val outer = 4.dp.toPx()
-                        val inner = 8.dp.toPx()
-                        drawRect(
-                            line,
-                            topLeft = Offset(outer, outer),
-                            size = Size(size.width - 2 * outer, size.height - 2 * outer),
-                            style = Stroke(width = 1.6.dp.toPx()),
-                        )
-                        drawRect(
-                            line.copy(alpha = 0.7f),
-                            topLeft = Offset(inner, inner),
-                            size = Size(size.width - 2 * inner, size.height - 2 * inner),
-                            style = Stroke(width = 0.7.dp.toPx()),
-                        )
-                    }
+                    .doubleFrame(line)
                     .padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -413,6 +397,61 @@ internal fun OrnateDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Doppelter Rahmen auf Pergament: kräftige Linie außen, feine innen. */
+internal fun Modifier.doubleFrame(line: Color, outer: Dp = 4.dp, inner: Dp = 8.dp): Modifier = drawWithContent {
+    drawContent()
+    val o = outer.toPx()
+    val i = inner.toPx()
+    drawRect(
+        line,
+        topLeft = Offset(o, o),
+        size = Size(size.width - 2 * o, size.height - 2 * o),
+        style = Stroke(width = 1.6.dp.toPx()),
+    )
+    drawRect(
+        line.copy(alpha = 0.7f),
+        topLeft = Offset(i, i),
+        size = Size(size.width - 2 * i, size.height - 2 * i),
+        style = Stroke(width = 0.7.dp.toPx()),
+    )
+}
+
+/**
+ * Pergamentkarte mit Doppelrahmen und Messingecken, z. B. ein Abschnitt der Einstellungen.
+ * Sie liegt auf einem gemalten Hintergrund (siehe [SceneBackdrop]).
+ */
+@Composable
+internal fun ParchmentCard(
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val dark = LocalDarkTheme.current
+    val line = if (dark) Palette.Brass else Palette.Saddle
+    Column(
+        modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .shadow(10.dp, RectangleShape, clip = false)
+            .brassCorners(16.dp, overhang = 3.dp)
+            .parchmentBackground(dark)
+            .doubleFrame(line, outer = 3.dp, inner = 6.dp)
+            .padding(horizontal = 22.dp, vertical = 16.dp),
+    ) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            if (title != null) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            content()
         }
     }
 }

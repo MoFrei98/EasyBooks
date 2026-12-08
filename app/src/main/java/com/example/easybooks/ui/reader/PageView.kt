@@ -43,6 +43,7 @@ import com.example.easybooks.ui.theme.DarkReaderColors
 import com.example.easybooks.ui.theme.LocalReaderColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.floor
 
 private val PageHPadding = 12.dp
 internal val PageHPaddingClose = 2.dp
@@ -460,6 +461,19 @@ private fun rememberBack(front: ImageBitmap?, enabled: Boolean, dark: Boolean): 
  * die Seiten gleiten. Erst nach einer rechten Seite (gerader Index) wird umgeblättert.
  */
 internal fun curlsAfter(page: Int, spread: Boolean): Boolean = !spread || page.mod(2) == 0
+
+/**
+ * Welcher Teil des Lesetischs zu sehen ist (siehe [com.example.easybooks.ui.theme.readerDesk]):
+ * neben einer rechten Buchseite der rechte (1), neben einer linken der linke (0). Beim Blättern
+ * wandert der Blick mit (issue #37). [position] ist die Pager-Position (Seite plus Bruchteil);
+ * ohne [spread] bleibt der Blick in der Mitte.
+ */
+internal fun deskView(position: Float, spread: Boolean): Float {
+    if (!spread) return 0.5f
+    val page = floor(position).toInt()
+    val here = if (page.mod(2) == 0) 1f else 0f
+    return here + (1f - 2f * here) * (position - page)
+}
 
 /**
  * Lage des Bundstegs unter einer Seite im aufgeschlagenen Buch: 0 = links, 1 = rechts.

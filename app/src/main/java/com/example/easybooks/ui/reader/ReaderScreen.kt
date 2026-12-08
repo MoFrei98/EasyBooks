@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -66,6 +67,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -86,8 +88,11 @@ import com.example.easybooks.ui.theme.LocalDarkTheme
 import com.example.easybooks.ui.theme.Palette
 import com.example.easybooks.ui.theme.Plaque
 import com.example.easybooks.ui.theme.PlaqueStyle
+import com.example.easybooks.ui.theme.Scene
 import com.example.easybooks.ui.theme.brassSliderColors
 import com.example.easybooks.ui.theme.leatherBackground
+import com.example.easybooks.ui.theme.readerDesk
+import com.example.easybooks.ui.theme.rememberScene
 import com.example.easybooks.ui.theme.woodBackground
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -404,7 +409,18 @@ private fun PagedReader(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val dark = LocalDarkTheme.current
+    var area by remember { mutableStateOf(IntSize.Zero) }
+    // Dinge auf dem Tisch nur im aufgeschlagenen Buch: Sie zeigen, ob man links oder rechts liest.
+    val deskObjects = if (spread) rememberScene(Scene.DESK, area.width, area.height, dark) else null
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { area = it }
+            .readerDesk(dark, deskObjects) {
+                deskView(pagerState.currentPage + pagerState.currentPageOffsetFraction, spread)
+            }
+    ) {
         // Wo greift der Finger die Seite? Danach richtet sich die Faltung beim Umblättern.
         // Wird nur beobachtet, nicht verbraucht – Wischen und Tippen funktionieren normal.
         var grabRootY by remember { mutableFloatStateOf(Float.NaN) }
