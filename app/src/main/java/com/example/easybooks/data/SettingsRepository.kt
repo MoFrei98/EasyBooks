@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.example.easybooks.update.UpdateMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -48,6 +49,8 @@ data class AppSettings(
     val libraryLabel: String? = null,
     val sort: LibrarySort = LibrarySort.RECENT,
     val filter: BookFilter = BookFilter.ALL,
+    /** Nach neuen Versionen auf GitHub suchen; voreingestellt aus (keine Netzwerkzugriffe). */
+    val updates: UpdateMode = UpdateMode.OFF,
 ) {
     /** Altes Buch: Seiten biegen sich beim Umblättern, Slideshow: sie gleiten. */
     val pageTurn: PageTurn get() = if (view == ReadingView.OLD_BOOK) PageTurn.CURL else PageTurn.SLIDE
@@ -69,6 +72,7 @@ class SettingsRepository(private val context: Context) {
     private val libraryLabelKey = stringPreferencesKey("library_label")
     private val sortKey = stringPreferencesKey("sort")
     private val filterKey = stringPreferencesKey("filter")
+    private val updatesKey = stringPreferencesKey("updates")
 
     val settings: Flow<AppSettings> = context.easyBooksDataStore.data
         .map { prefs ->
@@ -82,6 +86,7 @@ class SettingsRepository(private val context: Context) {
                 libraryLabel = prefs[libraryLabelKey],
                 sort = enumOrDefault(prefs[sortKey], LibrarySort.RECENT),
                 filter = enumOrDefault(prefs[filterKey], BookFilter.ALL),
+                updates = enumOrDefault(prefs[updatesKey], UpdateMode.OFF),
             )
         }
         .distinctUntilChanged()
@@ -111,6 +116,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setFilter(value: BookFilter) {
         context.easyBooksDataStore.edit { it[filterKey] = value.name }
+    }
+
+    suspend fun setUpdates(value: UpdateMode) {
+        context.easyBooksDataStore.edit { it[updatesKey] = value.name }
     }
 
     suspend fun setSort(value: LibrarySort) {

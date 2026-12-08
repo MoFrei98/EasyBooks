@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Nur für die Update-Suche auf GitHub (Einstellungen → Updates, voreingestellt aus). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Neue Versionen von Easy Books selbst installieren. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Ab Android 12: Updates der eigenen App nach dem ersten Mal ohne Rückfrage einspielen. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <application
         android:name=".EasyBooksApp"
         android:allowBackup="false"
@@ -36,6 +43,10 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

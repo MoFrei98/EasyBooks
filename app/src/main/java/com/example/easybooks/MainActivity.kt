@@ -37,6 +37,9 @@ import com.example.easybooks.data.ThemeMode
 import com.example.easybooks.ui.settings.ThemeToggleButton
 import com.example.easybooks.ui.reader.ReaderScreen
 import com.example.easybooks.ui.settings.SettingsDialog
+import com.example.easybooks.ui.settings.UpdateDialog
+import com.example.easybooks.update.UpdateManager
+import com.example.easybooks.update.UpdateState
 import com.example.easybooks.ui.theme.EasyBooksTheme
 import com.example.easybooks.ui.theme.LocalDarkTheme
 import kotlinx.coroutines.launch
@@ -54,6 +57,8 @@ class MainActivity : ComponentActivity() {
             val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
             // Kurz warten, bis die Einstellungen geladen sind, damit nichts flackert.
             val current = settings ?: return@setContent
+            // Einmal pro Start nach Updates suchen, falls eingeschaltet.
+            LaunchedEffect(current.updates) { easyBooksApp.updates.onSettingsLoaded(current.updates) }
             val darkTheme = when (current.theme) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -63,9 +68,20 @@ class MainActivity : ComponentActivity() {
                 darkTheme = darkTheme,
                 agedPaper = current.agedPaper,
             ) {
-                EasyBooksNavigation(libraryViewModel, current, settingsRepository)
+                EasyBooksNavigation(libraryViewModel, current, settingsRepository, easyBooksApp.updates)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        easyBooksApp.updates.setForeground(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Automatische Updates werden installiert, sobald die App nicht mehr zu sehen ist.
+        easyBooksApp.updates.setForeground(false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -92,6 +108,7 @@ private fun EasyBooksNavigation(
     libraryViewModel: LibraryViewModel,
     settings: AppSettings,
     settingsRepository: SettingsRepository,
+    updates: UpdateManager,
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -156,7 +173,21 @@ private fun EasyBooksNavigation(
                 showSettings = false
                 chooseLibraryFolder()
             },
+            installedVersion = updates.installedVersion,
+            onUpdatesChange = { scope.launch { settingsRepository.setUpdates(it) } },
+            onCheckUpdates = updates::checkNow,
             onDismiss = { showSettings = false },
+        )
+    }
+
+    val updateState by updates.state.collectAsStateWithLifecycle()
+    val updateDialog by updates.dialogVisible.collectAsStateWithLifecycle()
+    if (updateDialog && updateState != UpdateState.Idle) {
+        UpdateDialog(
+            state = updateState,
+            installedVersion = updates.installedVersion,
+            onInstall = updates::installNow,
+            onDismiss = updates::dismissDialog,
         )
     }
 }
