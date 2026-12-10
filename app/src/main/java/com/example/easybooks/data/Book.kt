@@ -34,6 +34,8 @@ data class Book(
     val detailsEdited: Boolean = false,
     val addedAt: Long = System.currentTimeMillis(),
     val lastOpenedAt: Long = addedAt,
+    /** Einband beim Buchbinder (issue #58); neue Bücher bekommen einen zufälligen. */
+    val binding: Binding = Binding.random(),
 ) {
     /** Autor zur Anzeige, z. B. "Dan Abnett", oder `null`. */
     val author: String?

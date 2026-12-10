@@ -36,7 +36,13 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, VER
                 details_edited   INTEGER NOT NULL DEFAULT 0,
                 added_at         INTEGER NOT NULL,
                 last_opened_at   INTEGER NOT NULL,
-                search_text      TEXT NOT NULL DEFAULT ''
+                search_text      TEXT NOT NULL DEFAULT '',
+                binding_color    TEXT,
+                cover_size       TEXT,
+                cover_font       TEXT,
+                book_font        TEXT,
+                front_ornament   TEXT,
+                back_ornament    TEXT
             )
             """.trimIndent()
         )
@@ -49,6 +55,17 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, VER
         if (oldVersion < 2) {
             // Version 2: genaue Lesestelle für die Schriftgröße "Groß".
             db.execSQL("ALTER TABLE books ADD COLUMN last_page_offset REAL NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 3) {
+            // Version 3: Einband vom Buchbinder (issue #58). Vorhandene Bücher bekommen gleich einen
+            // zufälligen, damit die Bibliothek nicht einheitlich grün bleibt.
+            for (column in BINDING_COLUMNS) db.execSQL("ALTER TABLE books ADD COLUMN $column TEXT")
+            val uuids = db.rawQuery("SELECT uuid FROM books", null).use { c ->
+                buildList { while (c.moveToNext()) add(c.getString(0)) }
+            }
+            for (uuid in uuids) {
+                db.update("books", ContentValues().apply { putBinding(Binding.seeded(uuid)) }, "uuid = ?", arrayOf(uuid))
+            }
         }
     }
 
@@ -138,14 +155,35 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, VER
         put("added_at", b.addedAt)
         put("last_opened_at", b.lastOpenedAt)
         put("search_text", b.searchText)
+        putBinding(b.binding)
+    }
+
+    private fun ContentValues.putBinding(binding: Binding) {
+        put("binding_color", binding.color.name)
+        put("cover_size", binding.coverSize.name)
+        put("cover_font", binding.coverFont.name)
+        put("book_font", binding.bookFont.name)
+        put("front_ornament", binding.front.name)
+        put("back_ornament", binding.back.name)
     }
 
     private fun Cursor.toBook(): Book {
         fun str(name: String): String? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getString(it) }
         fun int(name: String): Int? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getInt(it) }
         fun long(name: String): Long = getLong(getColumnIndexOrThrow(name))
+        val uuid = str("uuid")!!
+        // Fehlt etwas (sollte nach dem Upgrade nicht vorkommen), gilt der zufällige Einband zur uuid.
+        val seeded by lazy { Binding.seeded(uuid) }
+        val binding = Binding(
+            color = enumOr(str("binding_color"), seeded.color),
+            coverSize = enumOr(str("cover_size"), seeded.coverSize),
+            coverFont = enumOr(str("cover_font"), seeded.coverFont),
+            bookFont = enumOr(str("book_font"), seeded.bookFont),
+            front = enumOr(str("front_ornament"), seeded.front),
+            back = enumOr(str("back_ornament"), seeded.back),
+        )
         return Book(
-            uuid = str("uuid")!!,
+            uuid = uuid,
             uri = str("pdf_uri")!!,
             title = str("title")!!,
             authorFirstName = str("author_firstname"),
@@ -162,12 +200,15 @@ class BookDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, VER
             detailsEdited = int("details_edited") == 1,
             addedAt = long("added_at"),
             lastOpenedAt = long("last_opened_at"),
+            binding = binding,
         )
     }
 
     private companion object {
         /** Alter Name aus der Zeit als "EBF"; bleibt, damit bestehende Bibliotheken erhalten bleiben. */
         const val NAME = "ebf.db"
-        const val VERSION = 2
+        const val VERSION = 3
+
+        val BINDING_COLUMNS = listOf("binding_color", "cover_size", "cover_font", "book_font", "front_ornament", "back_ornament")
     }
 }

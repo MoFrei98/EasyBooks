@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -42,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -212,31 +210,6 @@ internal fun <T> SegmentedPlaques(
             }
         }
     }
-}
-
-/** Ledereinband mit Messingecken um ein Cover. */
-@Composable
-internal fun LeatherFrame(
-    modifier: Modifier = Modifier,
-    frame: Dp = 6.dp,
-    corner: Dp = 15.dp,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val night = LocalDarkTheme.current
-    val shape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 5.dp, bottomEnd = 5.dp)
-    Box(
-        modifier
-            .shadow(4.dp, shape, clip = false)
-            .brassCorners(corner)
-            .clip(shape)
-            .leatherBackground(night)
-            .drawBehind {
-                // Buchrücken links etwas dunkler.
-                drawRect(Color.Black.copy(alpha = 0.35f), size = Size(3.dp.toPx(), size.height))
-            }
-            .padding(frame),
-        content = content,
-    )
 }
 
 /** Lesefortschritt als rotes Lesebändchen mit Kerbe. */

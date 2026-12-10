@@ -3,12 +3,9 @@ package com.example.easybooks.ui.reader
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -27,7 +24,6 @@ import com.example.easybooks.ui.theme.AgedLightReaderColors
 import com.example.easybooks.ui.theme.Textures
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -40,126 +36,62 @@ internal object HardCover {
 
     /**
      * Vorderseite des Deckels in der Größe [boardWidth] × [boardHeight] (so groß wie die Seiten
-     * plus Überstand): Leder mit Goldlinie, das Cover als eingelassenes Titelbild mit Goldrahmen.
-     * Ohne [page] ist es der schlichte hintere Deckel mit einer kleinen Goldraute in der Mitte.
+     * plus Überstand), gebunden nach [design] (issue #58): Leder mit Goldprägung, das Cover ([page])
+     * als eingelassenes Titelbild mit Goldrahmen, darüber der Titel. Ohne [page] stehen nur Titel und
+     * Autor darauf (ohne Titel eine kleine Goldraute in der Mitte).
      */
-    fun front(page: ImageBitmap?, boardWidth: Int, boardHeight: Int, dark: Boolean, unit: Float): ImageBitmap {
-        val w = boardWidth.toFloat()
-        val h = boardHeight.toFloat()
+    fun front(
+        page: ImageBitmap?,
+        boardWidth: Int,
+        boardHeight: Int,
+        dark: Boolean,
+        unit: Float,
+        design: CoverDesign = CoverDesign.CLASSIC,
+    ): ImageBitmap {
         val out = Bitmap.createBitmap(boardWidth, boardHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        // Leder des Deckels.
-        canvas.drawRect(0f, 0f, w, h, Paint().apply {
-            shader = LinearGradient(
-                0f, 0f, w, h,
-                if (dark) 0xFF1C3320.toInt() else 0xFF34593A.toInt(),
-                if (dark) 0xFF0E1A10.toInt() else 0xFF1E3823.toInt(),
-                Shader.TileMode.CLAMP,
-            )
-        })
-        // Goldlinie entlang der Kante.
-        val gold = if (dark) 0xFF8C7445.toInt() else 0xFFC9A55A.toInt()
-        val line = w * 0.035f
-        canvas.drawRect(line, line, w - line, h - line, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.2f * unit
-            color = gold
-        })
-        if (page == null) {
-            // Hinterer Deckel: nur eine kleine Raute aus Gold.
-            val r = w * 0.045f
-            val lozenge = android.graphics.Path().apply {
-                moveTo(w / 2f, h / 2f - r)
-                lineTo(w / 2f + r * 0.7f, h / 2f)
-                lineTo(w / 2f, h / 2f + r)
-                lineTo(w / 2f - r * 0.7f, h / 2f)
-                close()
-            }
-            canvas.drawPath(lozenge, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.2f * unit
-                color = gold
-            })
-            canvas.drawCircle(w / 2f, h / 2f, 1.6f * unit, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = gold })
-        } else {
-            titlePicture(canvas, page.asAndroidBitmap(), w, h, gold, dark, unit)
-        }
-        // Lederstruktur: feine Poren und ein paar abgegriffene Stellen.
-        canvas.drawRect(0f, 0f, w, h, Paint().apply {
-            shader = BitmapShader(Textures.grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-        })
-        canvas.drawRect(0f, 0f, w, h, Paint().apply {
-            shader = BitmapShader(Textures.blotches, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
-                val s = max(w, h) / Textures.blotches.width
-                setLocalMatrix(Matrix().apply { setScale(s, s) })
-            }
-            alpha = 45
-        })
-        // Abgegriffene, dunklere Kanten.
-        canvas.drawRect(0f, 0f, w, h, Paint().apply {
-            shader = RadialGradient(
-                w / 2f, h / 2f, hypot(w, h) / 2f,
-                intArrayOf(0x00281808, 0x00281808, 0x70281808), floatArrayOf(0f, 0.6f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        })
-        // Rundung zum Buchrücken und die Rille am Falz.
-        val hinge = w * 0.05f
-        canvas.drawRect(0f, 0f, hinge * 0.6f, h, Paint().apply {
-            shader = LinearGradient(0f, 0f, hinge * 0.6f, 0f, 0x70000000, 0x00000000, Shader.TileMode.CLAMP)
-        })
-        canvas.drawRect(hinge - 1.4f * unit, 0f, hinge, h, Paint().apply { color = 0x5A000000 })
-        canvas.drawRect(hinge, 0f, hinge + 1.2f * unit, h, Paint().apply { color = 0x30FFFFFF })
-        // Kante des Deckels.
-        canvas.drawRect(
-            0.75f * unit, 0.75f * unit, w - 0.75f * unit, h - 0.75f * unit,
-            Paint().apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.5f * unit
-                color = 0x50000000
-            },
-        )
+        CoverArt.front(Canvas(out), boardWidth.toFloat(), boardHeight.toFloat(), page?.asAndroidBitmap(), design, dark, unit)
         return out.asImageBitmap()
     }
 
-    /** Titelbild: so groß wie möglich, eingepasst, mittig, mit Goldrahmen. */
-    private fun titlePicture(canvas: Canvas, src: Bitmap, w: Float, h: Float, gold: Int, dark: Boolean, unit: Float) {
-        val margin = w * 0.07f
-        val boxW = w - 2 * margin
-        val boxH = h - 2 * margin
-        val scale = minOf(boxW / src.width, boxH / src.height)
-        val iw = src.width * scale
-        val ih = src.height * scale
-        val left = (w - iw) / 2f + w * 0.015f
-        val top = (h - ih) / 2f
-        val dst = android.graphics.RectF(left, top, left + iw, top + ih)
-        canvas.drawRect(dst.left - 1.5f * unit, dst.top - 1.5f * unit, dst.right + 1.5f * unit, dst.bottom + 1.5f * unit, Paint().apply {
-            color = 0x66000000
-        })
-        canvas.drawBitmap(src, null, dst, Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            if (dark) colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(0.8f, 0.8f, 0.8f, 1f) })
-        })
-        canvas.drawRect(dst, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.6f * unit
-            color = gold
-        })
+    /** Außenseite des hinteren Deckels mit ihrer Prägung. So sieht man das zugeklappte Buch von hinten. */
+    fun back(boardWidth: Int, boardHeight: Int, dark: Boolean, unit: Float, design: CoverDesign = CoverDesign.CLASSIC): ImageBitmap {
+        val out = Bitmap.createBitmap(boardWidth, boardHeight, Bitmap.Config.ARGB_8888)
+        CoverArt.back(Canvas(out), boardWidth.toFloat(), boardHeight.toFloat(), design, dark, unit)
+        return out.asImageBitmap()
     }
 
-    /** Außenseite des hinteren Deckels: schlichtes Leder. So sieht man das zugeklappte Buch von hinten. */
-    fun back(boardWidth: Int, boardHeight: Int, dark: Boolean, unit: Float): ImageBitmap =
-        front(null, boardWidth, boardHeight, dark, unit)
+    /** Buchrücken mit Bünden und Titel, [thickness] breit (für das Buch beim Buchbinder). */
+    fun spine(thickness: Int, boardHeight: Int, dark: Boolean, unit: Float, design: CoverDesign): ImageBitmap {
+        val out = Bitmap.createBitmap(thickness, boardHeight, Bitmap.Config.ARGB_8888)
+        CoverArt.spine(Canvas(out), thickness.toFloat(), boardHeight.toFloat(), design, dark, unit)
+        return out.asImageBitmap()
+    }
+
+    /** Schnitt an der Vorderkante: Kanten der Deckel und Papier (siehe [CoverArt.foreEdge]). */
+    fun foreEdge(
+        thickness: Int,
+        boardHeight: Int,
+        dark: Boolean,
+        unit: Float,
+        design: CoverDesign,
+        board: Float,
+        overhang: Float,
+    ): ImageBitmap {
+        val out = Bitmap.createBitmap(thickness, boardHeight, Bitmap.Config.ARGB_8888)
+        CoverArt.foreEdge(Canvas(out), thickness.toFloat(), boardHeight.toFloat(), design, dark, unit, board, overhang)
+        return out.asImageBitmap()
+    }
 
     /**
      * Innenseite des Deckels: am Rand umgeschlagenes Leder, in der Mitte Vorsatzpapier.
      * Der Rücken liegt rechts (so liegt der Deckel aufgeklappt links neben dem Buch).
      */
-    fun inside(width: Int, height: Int, dark: Boolean, unit: Float): ImageBitmap {
+    fun inside(width: Int, height: Int, dark: Boolean, unit: Float, design: CoverDesign = CoverDesign.CLASSIC): ImageBitmap {
         val w = width.toFloat()
         val h = height.toFloat()
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        canvas.drawColor(if (dark) 0xFF122216.toInt() else 0xFF2A4A30.toInt())
+        canvas.drawColor(design.leather.lining(dark))
         canvas.drawRect(0f, 0f, w, h, Paint().apply {
             shader = BitmapShader(Textures.grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         })
@@ -188,8 +120,8 @@ internal object HardCover {
      * Innenseite des hinteren Deckels, auf die man nach der letzten Seite blättert (issue #50):
      * wie die vordere Innenseite, nur gespiegelt, der Rücken liegt links.
      */
-    fun backInside(width: Int, height: Int, dark: Boolean, unit: Float): ImageBitmap {
-        val inside = inside(width, height, dark, unit).asAndroidBitmap()
+    fun backInside(width: Int, height: Int, dark: Boolean, unit: Float, design: CoverDesign = CoverDesign.CLASSIC): ImageBitmap {
+        val inside = inside(width, height, dark, unit, design).asAndroidBitmap()
         val mirror = Matrix().apply { setScale(-1f, 1f) }
         return Bitmap.createBitmap(inside, 0, 0, width, height, mirror, false).asImageBitmap()
     }
@@ -199,10 +131,17 @@ internal object HardCover {
      * [boardHeight]): oben die Seite [page], am Rücken (rechts) bündig, außen, oben und unten
      * [overhang] Leder. So klappt sie beim Zurückgehen in die Bibliothek um (issue #50).
      */
-    fun pageOnBoard(page: ImageBitmap, boardWidth: Int, boardHeight: Int, overhang: Int, dark: Boolean): ImageBitmap {
+    fun pageOnBoard(
+        page: ImageBitmap,
+        boardWidth: Int,
+        boardHeight: Int,
+        overhang: Int,
+        dark: Boolean,
+        design: CoverDesign = CoverDesign.CLASSIC,
+    ): ImageBitmap {
         val out = Bitmap.createBitmap(boardWidth, boardHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        canvas.drawColor(if (dark) 0xFF122216.toInt() else 0xFF2A4A30.toInt())
+        canvas.drawColor(design.leather.lining(dark))
         canvas.drawRect(0f, 0f, boardWidth.toFloat(), boardHeight.toFloat(), Paint().apply {
             shader = BitmapShader(Textures.grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         })
@@ -218,14 +157,21 @@ internal object HardCover {
      * Innenseite [backInside] in Seitengröße am Rücken, außen, oben und unten [overhang] Leder.
      * So sieht er beim Zuklappen aus wie vorher flach im aufgeschlagenen Buch.
      */
-    fun backInsideBoard(boardWidth: Int, boardHeight: Int, overhang: Int, dark: Boolean, unit: Float): ImageBitmap {
+    fun backInsideBoard(
+        boardWidth: Int,
+        boardHeight: Int,
+        overhang: Int,
+        dark: Boolean,
+        unit: Float,
+        design: CoverDesign = CoverDesign.CLASSIC,
+    ): ImageBitmap {
         val out = Bitmap.createBitmap(boardWidth, boardHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        canvas.drawColor(if (dark) 0xFF122216.toInt() else 0xFF2A4A30.toInt())
+        canvas.drawColor(design.leather.lining(dark))
         canvas.drawRect(0f, 0f, boardWidth.toFloat(), boardHeight.toFloat(), Paint().apply {
             shader = BitmapShader(Textures.grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         })
-        val page = backInside(boardWidth - overhang, boardHeight - 2 * overhang, dark, unit).asAndroidBitmap()
+        val page = backInside(boardWidth - overhang, boardHeight - 2 * overhang, dark, unit, design).asAndroidBitmap()
         canvas.drawBitmap(page, 0f, overhang.toFloat(), null)
         return out.asImageBitmap()
     }
@@ -239,6 +185,7 @@ private val coverMeshPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_
  * Seine Dicke ist an den Kanten zu sehen, und er wirft einen Schatten auf die Seite darunter.
  *
  * @param progress 0 = Deckel liegt, 1 = ganz aufgeklappt
+ * @param leather Leder des Einbands, für die Kanten
  */
 internal fun DrawScope.drawHardCover(
     progress: Float,
@@ -246,6 +193,7 @@ internal fun DrawScope.drawHardCover(
     inside: ImageBitmap?,
     shade: Color,
     dark: Boolean,
+    leather: Leather = CoverDesign.CLASSIC.leather,
 ) {
     val p = progress.coerceIn(0f, 1f)
     val theta = PI * p
@@ -281,7 +229,7 @@ internal fun DrawScope.drawHardCover(
     }
 
     // Kanten des Deckels (seine Dicke): außen, oben und unten.
-    val edge = if (dark) Color(0xFF0E1A10) else Color(0xFF1B3020)
+    val edge = leather.edge(dark)
     fun quad(a: Offset, b: Offset, c: Offset, d: Offset, color: Color) {
         val path = Path().apply {
             moveTo(a.x, a.y)

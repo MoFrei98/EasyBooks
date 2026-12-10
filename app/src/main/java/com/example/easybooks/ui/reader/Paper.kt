@@ -104,6 +104,8 @@ internal fun Paper(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalReaderColors.current
+    // Der Einband hat das Leder, das der Buchbinder gewählt hat (issue #58).
+    val leather = LocalCoverDesign.current.leather
     if (side == PageSide.COVER) {
         CoverBoard(darkPaper, dim, modifier, content)
         return
@@ -129,7 +131,7 @@ internal fun Paper(
                     val s = spine().coerceIn(0f, 1f)
                     val right = blockLayers(1f - readFraction)
                     val layers = (right + (blockLayers(readFraction) - right) * s).roundToInt()
-                    drawOpenBook(colors, spine = s, layers = layers, dark = darkPaper)
+                    drawOpenBook(colors, spine = s, layers = layers, dark = darkPaper, leather = leather)
                 } else {
                     // Bei ausgefransten Kanten oben und unten nicht hervorschauen lassen.
                     drawSheetEdges(colors, leftSheets, rightSheets, if (aged) FrayDepth.toPx() else 0f)
@@ -164,10 +166,11 @@ private fun CoverBoard(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalReaderColors.current
+    val leather = LocalCoverDesign.current.leather
     val shape = RoundedCornerShape(topStart = 1.5.dp, bottomStart = 1.5.dp, topEnd = 5.dp, bottomEnd = 5.dp)
     Box(
         modifier
-            .drawBehind { drawClosedBook(colors, dark) }
+            .drawBehind { drawClosedBook(colors, dark, leather) }
             .shadow(2.dp, shape)
             .drawWithContent {
                 drawContent()
@@ -182,7 +185,7 @@ private fun CoverBoard(
  * Das geschlossene Buch unter dem Deckel: rechts und unten sieht man den Buchblock und den
  * hinteren Deckel, dazu den Schatten auf dem Tisch.
  */
-private fun DrawScope.drawClosedBook(colors: ReaderColors, dark: Boolean) {
+private fun DrawScope.drawClosedBook(colors: ReaderColors, dark: Boolean, binding: Leather) {
     val w = size.width
     val h = size.height
     val depth = 7.dp.toPx()
@@ -198,7 +201,7 @@ private fun DrawScope.drawClosedBook(colors: ReaderColors, dark: Boolean) {
         )
     }
     // Hinterer Deckel, um die Buchdicke nach rechts unten versetzt.
-    val leather = if (dark) listOf(Color(0xFF1C3320), Color(0xFF0E1A10)) else listOf(Color(0xFF2C4D31), Color(0xFF17301C))
+    val leather = listOf(Color(binding.top(dark)), binding.edge(dark))
     drawRoundRect(
         Brush.linearGradient(leather, start = Offset(0f, 0f), end = Offset(w, h)),
         topLeft = Offset(depth * 0.55f, depth),
@@ -254,7 +257,7 @@ private fun DrawScope.drawSheetEdges(colors: ReaderColors, left: Int, right: Int
  *   Dazwischen wandert der Überstand des Einbands von der einen auf die andere Seite.
  * @param layers Blattlagen des Buchblocks unter der Seite (siehe [blockLayers])
  */
-private fun DrawScope.drawOpenBook(colors: ReaderColors, spine: Float, layers: Int, dark: Boolean) {
+private fun DrawScope.drawOpenBook(colors: ReaderColors, spine: Float, layers: Int, dark: Boolean, leather: Leather) {
     val w = size.width
     val h = size.height
     val step = BlockStep.toPx()
@@ -283,17 +286,16 @@ private fun DrawScope.drawOpenBook(colors: ReaderColors, spine: Float, layers: I
                 cornerRadius = CornerRadius(6.dp.toPx() + i * shadowStep),
             )
         }
-        // Einband aus grünem Leder, außen abgerundet; am Bundsteg über den Rand hinaus, damit
-        // dort keine Rundung zu sehen ist.
+        // Einband aus Leder, außen abgerundet; am Bundsteg über den Rand hinaus, damit dort
+        // keine Rundung zu sehen ist.
         val c = outer(cover)
         val binding = Rect(c.left - extra * outRight, c.top, c.right + extra * outLeft, c.bottom)
-        val leather = if (dark) {
-            listOf(Color(0xFF1C3320), Color(0xFF122216))
-        } else {
-            listOf(Color(0xFF34593A), Color(0xFF1E3823))
-        }
         drawRoundRect(
-            Brush.linearGradient(leather, start = binding.topLeft, end = binding.bottomRight),
+            Brush.linearGradient(
+                listOf(Color(leather.top(dark)), Color(leather.bottom(dark))),
+                start = binding.topLeft,
+                end = binding.bottomRight,
+            ),
             topLeft = binding.topLeft,
             size = binding.size,
             cornerRadius = CornerRadius(4.dp.toPx()),

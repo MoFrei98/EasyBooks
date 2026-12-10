@@ -207,15 +207,6 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Titel, Autor und Erscheinungsjahr von Hand ändern. */
-    fun editDetails(book: Book, title: String, firstName: String, lastName: String, year: String) {
-        val cleanTitle = title.trim()
-        if (cleanTitle.isEmpty()) return
-        viewModelScope.launch {
-            repo.updateDetails(book.uuid, cleanTitle, firstName, lastName, year.trim().toIntOrNull())
-        }
-    }
-
     /** Lose Bücher: aus der Bibliothek nehmen, die PDF bleibt erhalten. */
     fun remove(book: Book) {
         viewModelScope.launch { repo.remove(book) }

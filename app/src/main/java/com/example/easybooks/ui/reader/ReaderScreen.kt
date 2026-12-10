@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -65,6 +66,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -79,6 +84,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -103,9 +109,10 @@ import com.example.easybooks.ui.theme.Palette
 import com.example.easybooks.ui.theme.Plaque
 import com.example.easybooks.ui.theme.PlaqueStyle
 import com.example.easybooks.ui.theme.brassSliderColors
-import com.example.easybooks.ui.theme.candleShade
-import com.example.easybooks.ui.theme.drawCandleFlicker
-import com.example.easybooks.ui.theme.flameOnScreen
+import com.example.easybooks.ui.theme.drawLampFlicker
+import com.example.easybooks.ui.theme.inBookFont
+import com.example.easybooks.ui.theme.lampShade
+import com.example.easybooks.ui.theme.lightOnScreen
 import com.example.easybooks.ui.theme.leatherBackground
 import com.example.easybooks.ui.theme.readerDesk
 import com.example.easybooks.ui.theme.rememberCandleTime
@@ -116,9 +123,9 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -155,7 +162,11 @@ fun ReaderScreen(
                 },
                 modifier = Modifier.align(Alignment.Center),
             )
-            is ReaderState.Ready -> CompositionLocalProvider(LocalReaderBook provides bookId) {
+            is ReaderState.Ready -> CompositionLocalProvider(
+                LocalReaderBook provides bookId,
+                // Deckel, Prägung und Titelschrift wie beim Buchbinder gewählt (issue #58).
+                LocalCoverDesign provides rememberCoverDesign(s.binding, s.title, s.author),
+            ) {
                 Reader(vm, s, settings, onBack, onOpenSettings, onToggleDark)
             }
         }
@@ -369,7 +380,8 @@ private fun PagedReader(
         if (backCover >= 0) pageCount + 1 else pageCount
     }
     val scope = rememberCoroutineScope()
-    var barsVisible by rememberSaveable { mutableStateOf(true) }
+    // Ein frisch geöffnetes Buch liegt ohne Leisten da; Tippen in die Mitte holt sie (issue #56).
+    var barsVisible by rememberSaveable { mutableStateOf(false) }
     val currentOnSettled by rememberUpdatedState(onSettled)
     val lastPage by rememberUpdatedState(pageCount - 1)
 
@@ -398,9 +410,9 @@ private fun PagedReader(
     // Der Lesetisch ist gemalt: Das geschlossene Buch soll gleich auf ihm liegen.
     var deskReady by remember { mutableStateOf(false) }
 
-    // Auf dem hinteren Deckel kurz innehalten, das Buch zuklappen, eine Pause, dann wird es
-    // kleiner und es geht zurück in die Bibliothek.
-    val shut = remember { Animatable(0f) }
+    // Am Ende legt man den hinteren Deckel wie ein Blatt mit dem Finger um (issue #56). Ist er zu,
+    // eine Pause, dann wird das Buch kleiner und es geht zurück in die Bibliothek.
+    val shut = remember(scope) { BackShut(scope) }
     val closing = remember { Animatable(0f) }
     val currentOnBack by rememberUpdatedState(onBack)
     val shutState = remember { { shut.value } }
@@ -482,23 +494,26 @@ private fun PagedReader(
             shut.value + if (f <= 0f) 0f else if (frontFromLeft) -f else coverGlance(1f - f)
         }
     }
-    LaunchedEffect(pagerState, backCover, sound) {
-        if (backCover < 0) return@LaunchedEffect
-        snapshotFlow { pagerState.settledPage == backCover && !pagerState.isScrollInProgress }
-            .distinctUntilChanged()
-            .collectLatest { atEnd ->
-                if (!atEnd) {
-                    shut.snapTo(0f)
-                    closing.snapTo(0f)
-                    return@collectLatest
-                }
-                delay(END_SHUT_DELAY_MS)
-                sound?.playCover()
-                shut.animateTo(1f, tween(END_SHUT_MS, easing = FastOutSlowInEasing))
-                delay(END_PAUSE_MS)
-                closing.animateTo(1f, tween(END_CLOSE_MS, easing = FastOutSlowInEasing))
-                currentOnBack()
-            }
+    /**
+     * Das Buch am Ende zuklappen: Der hintere Deckel legt sich (weiter) über die Seiten, eine Pause,
+     * dann wird es kleiner und es geht zurück in die Bibliothek. [sounded]: Das Geräusch kam schon.
+     */
+    fun shutBook(sounded: Boolean = false) {
+        if (shut.committed) return
+        shut.committed = true
+        barsVisible = false
+        if (reducedMotion) {
+            currentOnBack()
+            return
+        }
+        if (!sounded) sound?.playCover()
+        scope.launch {
+            val rest = (END_SHUT_MS * (1f - shut.value)).roundToInt().coerceAtLeast(END_SHUT_MIN_MS)
+            shut.settleTo(1f, rest).join()
+            delay(END_PAUSE_MS)
+            closing.animateTo(1f, tween(END_CLOSE_MS, easing = FastOutSlowInEasing))
+            currentOnBack()
+        }
     }
     // Mit eingeschaltetem Geräusch regeln die Lautstärketasten im Reader die Medienlautstärke,
     // auch wenn gerade nichts zu hören ist.
@@ -541,11 +556,16 @@ private fun PagedReader(
             currentOnBack()
             return
         }
-        if (frontClose != null || closing.isRunning) return
+        if (frontClose != null || closing.isRunning || shut.committed) return
         val current = pagerState.currentPage
         // Mit „Animationen entfernen“ klappt nichts zu, es geht gleich zurück.
-        if (!spread || current == backCover || reducedMotion) {
+        if (!spread || reducedMotion) {
             currentOnBack()
+            return
+        }
+        // Auf dem hinteren Deckel klappt das Buch zu wie am Ende.
+        if (current == backCover) {
+            shutBook()
             return
         }
         barsVisible = false
@@ -580,6 +600,11 @@ private fun PagedReader(
      */
     fun turnBy(delta: Int) {
         val base = if (pagerState.isScrollInProgress) pagerState.targetPage else pagerState.currentPage
+        // Auf dem hinteren Deckel klappt Weiterblättern das Buch zu.
+        if (delta > 0 && base == backCover) {
+            if (!pagerState.isScrollInProgress) shutBook()
+            return
+        }
         val target = (base + delta).coerceIn(0, pagerState.pageCount - 1)
         if (target == base) return
         soundedPage[0] = target
@@ -608,11 +633,63 @@ private fun PagedReader(
 
     val dark = LocalDarkTheme.current
     var area by remember { mutableStateOf(IntSize.Zero) }
+    // Über den hinteren Deckel hinaus nach links gewischt: Er hebt sich, folgt dem Finger und klappt
+    // beim Loslassen zu oder fällt zurück, wie jedes andere Blatt (issue #56).
+    val flingVelocity = with(LocalDensity.current) { SHUT_FLING_VELOCITY.toPx() }
+    val currentShutBook by rememberUpdatedState<(Boolean) -> Unit> { sounded -> shutBook(sounded) }
+    val shutDrag = remember(pagerState, backCover, sound, flingVelocity) {
+        object : NestedScrollConnection {
+            /** Das Geräusch kam in diesem Zug schon (wenn der Deckel über die Mitte kippt). */
+            var sounded = false
+
+            fun drag(dx: Float) {
+                val width = area.width.toFloat().takeIf { it > 0f } ?: return
+                val before = shut.value
+                shut.drag(-dx / width)
+                if (before < 0.5f && shut.value >= 0.5f && !sounded) {
+                    sounded = true
+                    sound?.playCover()
+                }
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Ist der Deckel angehoben, gehört ihm jede Bewegung, auch zurück.
+                if (shut.committed || shut.value <= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
+                drag(available.x)
+                return Offset(available.x, 0f)
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (backCover < 0 || shut.committed || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.x >= 0f || pagerState.currentPage != backCover) return Offset.Zero
+                drag(available.x)
+                return Offset(available.x, 0f)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (shut.committed || shut.value <= 0f) return Velocity.Zero
+                val closes = when {
+                    available.x < -flingVelocity -> true
+                    available.x > flingVelocity -> false
+                    else -> shut.value >= 0.5f
+                }
+                if (closes) {
+                    currentShutBook(sounded)
+                } else {
+                    shut.settleTo(0f, (END_SHUT_MS * BACK_FALL * shut.value).roundToInt().coerceAtLeast(END_SHUT_MIN_MS))
+                }
+                sounded = false
+                return available
+            }
+        }
+    }
     // Dinge auf dem Tisch nur im aufgeschlagenen Buch: Sie zeigen, ob man links oder rechts liest.
     // Sie liegen um das Buch herum, nie darunter; dafür melden die Seiten, wo sie liegen.
     val places = remember { BookPlaces() }
     // Beim Zuschlagen bleibt alles auf dem Tisch liegen, während das Buch kleiner wird.
     val closed by remember { derivedStateOf { !opening && (shut.value > 0f || front.value > 0f || closing.value > 0f) } }
+    // Den hinteren Deckel legt man mit dem Finger um: Bis er losgelassen ist, bleibt das Wischen an.
+    val locked by remember { derivedStateOf { opening || shut.committed || front.value > 0f || closing.value > 0f } }
     // Seite, auf der das Blättern begann: Dort lag der Pager zuletzt still. Nicht settledPage, das
     // springt schon beim Loslassen des Fingers aufs Ziel, mitten im Umblättern; dann hielte das Buch
     // den Rest für ein Zurückblättern und der Blick spränge auf die linke Seite.
@@ -635,7 +712,8 @@ private fun PagedReader(
     } else null
     val lastPlace = remember { arrayOfNulls<BookPlace>(1) }
     val place = if (closed) lastPlace[0] else (if (spread) places.near(pagerState.settledPage) else null).also { lastPlace[0] = it }
-    val desk = rememberDesk(area.width, area.height, dark, objects = spread, place = place)
+    // Jedes Buch hat seinen eigenen Tisch: Die Gegenstände liegen je nach Buch anders.
+    val desk = rememberDesk(area.width, area.height, dark, objects = spread, place = place, seed = bookId.hashCode())
     LaunchedEffect(desk) { if (desk != null) deskReady = true }
     val deskShown by animateFloatAsState(if (desk != null) 1f else 0f, tween(450), label = "desk")
     // Welcher Teil des Tischs zu sehen ist (siehe [readerDesk]).
@@ -651,14 +729,16 @@ private fun PagedReader(
             view - camera()
         }
     }
-    // Abends brennt hinter dem Buch eine Kerze: Ihr Licht flackert über Tisch und Seiten.
-    val candle = desk?.takeIf { it.wick != null }
-    val candleTime = rememberCandleTime(burning = candle != null)
+    // Über dem Buch hängt eine Lampe außerhalb des Bildschirms: Ihr Licht flackert über Tisch und
+    // Seiten, abends deutlich, tagsüber nur ein Hauch (issue #56).
+    val lamp = desk?.takeIf { it.light != null }
+    val lampTime = rememberCandleTime(burning = lamp != null)
+    val night = lamp?.takeIf { it.dark }
     Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { area = it }
-            .readerDesk(dark, desk, { deskShown }, candleTime, view)
+            .readerDesk(dark, desk, { deskShown }, view)
     ) {
         // Wo greift der Finger die Seite? Danach richtet sich die Faltung beim Umblättern.
         // Wird nur beobachtet, nicht verbraucht – Wischen und Tippen funktionieren normal.
@@ -669,7 +749,7 @@ private fun PagedReader(
             state = pagerState,
             // Beim Umblättern liegt unter dem Blatt schon die übernächste Seite.
             beyondViewportPageCount = if (openBook != null) 2 else 1,
-            userScrollEnabled = !closed && !opening,
+            userScrollEnabled = !locked,
             key = { it },
             modifier = Modifier
                 .fillMaxSize()
@@ -681,15 +761,16 @@ private fun PagedReader(
                     scaleX = scale
                     scaleY = scale
                     alpha = if (flownAway) 0f else appear.value * (1f - ((c - 0.7f) / 0.3f).coerceIn(0f, 1f))
-                    // Für den Kerzenschein, der nur auf den Seiten liegen soll (SrcAtop).
-                    if (candle != null) compositingStrategy = CompositingStrategy.Offscreen
+                    // Für den Lampenschein, der abends nur auf den Seiten liegen soll (SrcAtop).
+                    if (night != null) compositingStrategy = CompositingStrategy.Offscreen
                 }
                 .drawWithContent {
                     drawContent()
-                    val flame = candle?.flameOnScreen(size.width, view()) ?: return@drawWithContent
-                    drawRect(candleShade(flame, CANDLE_REACH * size.width), blendMode = BlendMode.SrcAtop)
+                    val light = night?.lightOnScreen(size.width, view()) ?: return@drawWithContent
+                    drawRect(lampShade(light, night.reach), blendMode = BlendMode.SrcAtop)
                 }
                 .onGloballyPositioned { pagerTop[0] = it.positionInRoot().y }
+                .nestedScroll(shutDrag)
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -731,13 +812,13 @@ private fun PagedReader(
             }
         }
 
-        if (candle != null) {
+        if (lamp != null) {
             Spacer(
                 Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        val flame = candle.flameOnScreen(size.width, view()) ?: return@drawBehind
-                        drawCandleFlicker(flame, CANDLE_REACH * size.width, candleTime())
+                        val light = lamp.lightOnScreen(size.width, view()) ?: return@drawBehind
+                        drawLampFlicker(light, lamp.reach, lampTime(), lamp.dark)
                     }
             )
         }
@@ -785,7 +866,8 @@ private fun ReaderTopBar(
                 text = title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
+                // Der Titel steht in der Schrift, die das Buch beim Buchbinder bekommen hat.
+                style = MaterialTheme.typography.titleMedium.inBookFont(LocalCoverDesign.current.binding.bookFont),
             )
         },
         navigationIcon = {
@@ -917,17 +999,11 @@ private const val TAP_TURN_BOOK_MS = 1000
 private const val TAP_TURN_SLIDE_MS = 450
 private const val TAP_TURN_COVER_MS = 1000
 
-/** So lange sieht man die Innenseite des hinteren Deckels, bevor er zuklappt (issue #50). */
-private const val END_SHUT_DELAY_MS = 450L
-
 /** Höchstens so lange wartet das geschlossene Buch beim Öffnen auf seine Bilder. */
 private const val OPEN_WAIT_MS = 2500L
 
 /** Das Buch, das der Reader zeigt (für den Flug zwischen Regal und Tisch, siehe [BookFlight]). */
 private val LocalReaderBook = staticCompositionLocalOf<String?> { null }
-
-/** Wie weit der Kerzenschein reicht, in Bildschirmbreiten. */
-private const val CANDLE_REACH = 1.5f
 
 /** So schnell erscheint das geschlossene Buch beim Öffnen. */
 private const val OPEN_APPEAR_MS = 250
@@ -947,6 +1023,15 @@ private const val FRONT_PAUSE_MS = 500L
 /** So lange klappt der hintere Deckel zu. */
 private const val END_SHUT_MS = 1300
 
+/** Mindestens so lange klappt er nach dem Loslassen weiter oder zurück. */
+private const val END_SHUT_MIN_MS = 220
+
+/** Zurückfallen geht schneller als Zuklappen (Anteil an [END_SHUT_MS]). */
+private const val BACK_FALL = 0.6f
+
+/** Ab dieser Wischgeschwindigkeit entscheidet die Richtung, nicht wie weit der Deckel gekommen ist. */
+private val SHUT_FLING_VELOCITY = 400.dp
+
 /** So lange liegt das zugeklappte Buch da, bevor es verschwindet. */
 private const val END_PAUSE_MS = 1500L
 
@@ -959,3 +1044,29 @@ private const val END_CLOSE_MS = 900
  */
 internal val AppSettings.spread: Boolean
     get() = view == ReadingView.OLD_BOOK
+
+/**
+ * Wie weit der hintere Deckel zugeklappt ist (0 = offen, 1 = zu). Er folgt dem Finger ([drag]) und
+ * klappt nach dem Loslassen weiter oder zurück ([settleTo]).
+ */
+private class BackShut(private val scope: CoroutineScope) {
+    var value by mutableFloatStateOf(0f)
+        private set
+
+    /** Er klappt endgültig zu, danach geht es zurück in die Bibliothek. */
+    var committed by mutableStateOf(false)
+
+    private var settling: Job? = null
+
+    fun drag(delta: Float) {
+        settling?.cancel()
+        value = (value + delta).coerceIn(0f, 1f)
+    }
+
+    fun settleTo(target: Float, durationMs: Int): Job {
+        settling?.cancel()
+        return scope.launch {
+            animate(value, target, animationSpec = tween(durationMs, easing = FastOutSlowInEasing)) { v, _ -> value = v }
+        }.also { settling = it }
+    }
+}

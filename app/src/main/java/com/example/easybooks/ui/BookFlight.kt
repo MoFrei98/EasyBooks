@@ -22,13 +22,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -228,23 +226,18 @@ internal class BookFlight {
         return Rect(Offset(0f, (screen.height - h) / 2f), Size(w, h))
     }
 
-    /** Zeichnet das fliegende Buch. */
+    /**
+     * Zeichnet das fliegende Buch: Der gebundene Deckel aus dem Regal (siehe
+     * [com.example.easybooks.ui.library.BoundCover]) wird zum Deckel auf dem Tisch oder legt sich
+     * auf die erste Seite, die der Reader danach selbst zeigt.
+     */
     fun draw(scope: DrawScope) = with(scope) {
         screen = size
         val image = cover ?: return@with
         val q = travel
-        val shelf = shelfRect
         val deskBoard = deskRect.takeUnless { it.isEmpty } ?: estimateDesk() ?: return@with
-        // Auf dem Tisch: Deckel mit eingelassenem Titelbild (wie [HardCover.front]) oder die Seite.
-        val deskArt = when (landing) {
-            Landing.PAGE -> deskBoard
-            Landing.COVER, Landing.BOARD -> titleArea(deskBoard, image.width, image.height)
-        }
-        val board = lerp(shelf, deskBoard, q)
-        val art = lerp(shelf, deskArt, q)
+        val board = lerp(shelfRect, deskBoard, q)
         val lift = sin(PI * q).toFloat()
-        val boardAlpha = if (landing == Landing.PAGE) 0f else smooth(0.05f, 0.6f, q)
-        val artAlpha = if (landing == Landing.BOARD) 1f - smooth(0.35f, 0.9f, q) else 1f
         val center = board.center
         // Im Flug hebt sich das Buch dem Betrachter entgegen und dreht sich ein wenig.
         rotate(-LIFT_TURN * lift, center) {
@@ -256,45 +249,14 @@ internal class BookFlight {
                     size = board.size,
                     cornerRadius = CornerRadius(board.width * 0.02f),
                 )
-                if (boardAlpha > 0f) drawBoard(board, boardAlpha * alpha)
-                if (artAlpha > 0f) {
-                    drawCropped(image, art, artAlpha * alpha, if (dark && landing != Landing.PAGE) dimmed(q) else null)
-                }
-                if (boardAlpha > 0f && landing == Landing.COVER) {
-                    drawRect(gold(boardAlpha * alpha), art.topLeft, art.size, style = Stroke(1.6f * density))
-                }
-                // Abends liegt das Buch auf dem Tisch im Halbdunkel, fern der Kerze.
+                drawCropped(image, board, alpha, if (dark && landing != Landing.PAGE) dimmed(q) else null)
+                // Abends liegt das Buch auf dem Tisch im Halbdunkel.
                 if (dark) drawRect(Color.Black.copy(alpha = NIGHT_SHADE * q * alpha), board.topLeft, board.size)
             }
         }
     }
 
-    /** Ledereinband mit Goldlinie, wie [com.example.easybooks.ui.reader.HardCover.front]. */
-    private fun DrawScope.drawBoard(board: Rect, alpha: Float) {
-        drawRect(
-            Brush.linearGradient(
-                listOf(
-                    Color(if (dark) 0xFF1C3320 else 0xFF34593A).copy(alpha = alpha),
-                    Color(if (dark) 0xFF0E1A10 else 0xFF1E3823).copy(alpha = alpha),
-                ),
-                start = board.topLeft,
-                end = board.bottomRight,
-            ),
-            board.topLeft,
-            board.size,
-        )
-        val line = board.width * 0.035f
-        drawRect(
-            gold(alpha),
-            board.topLeft + Offset(line, line),
-            Size(board.width - 2 * line, board.height - 2 * line),
-            style = Stroke(1.2f * density),
-        )
-    }
-
-    private fun gold(alpha: Float) = Color(if (dark) 0xFF8C7445 else 0xFFC9A55A).copy(alpha = alpha)
-
-    /** Abends ist das Titelbild auf dem Deckel etwas dunkler (wie auf dem Tisch). */
+    /** Abends ist der Deckel auf dem Tisch etwas dunkler (wie im Reader). */
     private fun dimmed(q: Float): ColorFilter {
         val k = 1f - 0.2f * q
         return ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(k, k, k, 1f) })
@@ -304,18 +266,7 @@ internal class BookFlight {
 /** Lage von [this] auf dem Bildschirm, auch wo es über den Rand eines Elternteils ragt. */
 internal fun LayoutCoordinates.rectInRoot(): Rect = findRootCoordinates().localBoundingBoxOf(this, clipBounds = false)
 
-/** Platz des Titelbilds auf dem Deckel [board], wie [com.example.easybooks.ui.reader.HardCover]. */
-internal fun titleArea(board: Rect, imageWidth: Int, imageHeight: Int): Rect {
-    val margin = board.width * 0.07f
-    val scale = minOf((board.width - 2 * margin) / imageWidth, (board.height - 2 * margin) / imageHeight)
-    val w = imageWidth * scale
-    val h = imageHeight * scale
-    val left = board.left + (board.width - w) / 2f + board.width * 0.015f
-    val top = board.top + (board.height - h) / 2f
-    return Rect(left, top, left + w, top + h)
-}
-
-/** Bild in [dst], oben ausgerichtet und beschnitten wie im Regal (ContentScale.Crop). */
+/** Bild in [dst], oben ausgerichtet und beschnitten, falls die Seitenverhältnisse nicht ganz passen. */
 private fun DrawScope.drawCropped(image: ImageBitmap, dst: Rect, alpha: Float, colorFilter: ColorFilter?) {
     if (dst.width < 1f || dst.height < 1f) return
     val srcAspect = image.width.toFloat() / image.height
@@ -335,11 +286,6 @@ private fun DrawScope.drawCropped(image: ImageBitmap, dst: Rect, alpha: Float, c
         alpha = alpha,
         colorFilter = colorFilter,
     )
-}
-
-private fun smooth(edge0: Float, edge1: Float, x: Float): Float {
-    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
 }
 
 /** Zeichnet das fliegende Buch über allen Bildschirmen. */

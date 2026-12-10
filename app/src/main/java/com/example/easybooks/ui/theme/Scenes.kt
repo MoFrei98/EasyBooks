@@ -216,14 +216,14 @@ private fun Canvas.books(x0: Float, x1: Float, base: Float, clear: Float, u: Flo
         if (room < 12f * u) break
         val roll = random.nextFloat()
         when {
-            roll < 0.06f && room > 84f * u -> x = lyingStack(x, base, clear, u, random) + (3f + random.nextFloat() * 4f) * u
+            roll < 0.06f && room > 92f * u -> x = lyingStack(x, base, clear, u, random) + (3f + random.nextFloat() * 4f) * u
             roll < 0.1f -> x += (6f + random.nextFloat() * 16f) * u
             else -> {
                 // Bände einer Reihe sind gleich gebunden.
                 val series = if (random.nextFloat() < 0.3f) 3 + random.nextInt(4) else 1
                 val color = BookColors[random.nextInt(BookColors.size)]
-                val height = clear * (0.62f + random.nextFloat() * 0.3f)
-                val width = (10f + random.nextFloat() * 12f) * u
+                val height = clear * bookHeight(random)
+                val width = height / bookSlenderness(random)
                 var placed = false
                 for (n in 0 until series) {
                     val bw = width * (0.92f + random.nextFloat() * 0.16f)
@@ -240,8 +240,8 @@ private fun Canvas.books(x0: Float, x1: Float, base: Float, clear: Float, u: Flo
     // Am Ende des Fachs lehnt manchmal ein Buch schräg.
     val room = x1 - x
     if (room > 12f * u && random.nextFloat() < 0.6f) {
-        val bw = (10f + random.nextFloat() * 6f) * u
-        val bh = clear * (0.65f + random.nextFloat() * 0.2f)
+        val bh = clear * (0.62f + random.nextFloat() * 0.2f)
+        val bw = bh / bookSlenderness(random)
         val tilt = asin(((room - bw - 2f * u) / bh).coerceIn(0.06f, 0.42f)) * 180f / PI.toFloat()
         save()
         rotate(tilt, x + 1f * u, base)
@@ -249,6 +249,26 @@ private fun Canvas.books(x0: Float, x1: Float, base: Float, clear: Float, u: Flo
         restore()
     }
 }
+
+/**
+ * Höhe eines Bands (Anteil der Fachhöhe), nach den Formaten einer alten Bücherei: viele Oktav-,
+ * einige Quart- und wenige Foliobände (issue #56).
+ */
+private fun bookHeight(random: Random): Float {
+    val format = random.nextFloat()
+    return when {
+        format < 0.5f -> 0.56f + random.nextFloat() * 0.14f
+        format < 0.86f -> 0.7f + random.nextFloat() * 0.14f
+        else -> 0.84f + random.nextFloat() * 0.1f
+    }
+}
+
+/**
+ * Höhe durch Dicke eines Bands: Alte Bücher sind kräftig, ein Viertel bis ein Sechstel so dick
+ * wie hoch; selten steht ein dünnes Heft dazwischen.
+ */
+private fun bookSlenderness(random: Random): Float =
+    if (random.nextFloat() < 0.12f) 7f + random.nextFloat() * 2f else 3.4f + random.nextFloat() * 2.6f
 
 /** Buchrücken: rund gewölbt, mit Goldlinien oder Bünden und manchmal einem Titelschild. */
 private fun Canvas.spine(x: Float, y: Float, w: Float, h: Float, color: Int, u: Float, random: Random) {
@@ -295,11 +315,11 @@ private fun Canvas.spine(x: Float, y: Float, w: Float, h: Float, color: Int, u: 
 /** Ein paar Bücher liegen flach übereinander. Liefert die rechte Kante. */
 private fun Canvas.lyingStack(x: Float, base: Float, clear: Float, u: Float, random: Random): Float {
     val count = 2 + random.nextInt(3)
-    val length = (52f + random.nextFloat() * 22f) * u
+    val length = (60f + random.nextFloat() * 24f) * u
     var y = base
     var right = x
     for (n in 0 until count) {
-        val thick = (9f + random.nextFloat() * 7f) * u
+        val thick = (13f + random.nextFloat() * 10f) * u
         if (base - (y - thick) > clear * 0.7f) break
         val len = length * (0.85f + random.nextFloat() * 0.2f)
         val dx = random.nextFloat() * 4f * u

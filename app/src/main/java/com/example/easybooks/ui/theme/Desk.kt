@@ -39,15 +39,16 @@ internal data class BookPlace(val top: Int, val bottom: Int, val pageWidth: Int)
  * Der Lesetisch im Reader: Holzplatte und die Dinge darauf, als ein Bild gemalt und gemeinsam
  * weichgezeichnet, damit alles gleich unscharf ist (issue #51).
  *
- * Der Tisch ist [WIDTH] mal so breit wie der Bildschirm. Links liegt, was man neben einer linken
- * Buchseite sieht (Brille), rechts, was neben einer rechten liegt (Feder,
- * Tintenfass, Brief). So ist sofort klar, auf welcher Seite man ist (issue #37). Beim Blättern
- * gleitet der Tisch genauso weit wie die Seiten, er liegt ja unter dem Buch.
+ * Der Tisch ist [WIDTH] mal so breit wie der Bildschirm. Links liegt anderes als rechts, so ist
+ * sofort klar, auf welcher Seite man ist (issue #37). Beim Blättern gleitet der Tisch genauso
+ * weit wie die Seiten, er liegt ja unter dem Buch.
  *
- * Alles ist im Maßstab des Buchs gemalt (eine Seite ist [PAGE_CM] cm breit) und von vorne oben
- * gesehen: Die Tischfläche ist in der Tiefe gestaucht ([TILT]), Höhen etwas weniger ([RISE]).
- * Das Licht fällt von hinten links ein. Gegenstände stehen hinter dem Buch oder liegen davor,
- * nie darunter (issue #48).
+ * Die Gegenstände sind im Maßstab des Buchs gemalt (eine Seite ist [OBJECT_PAGE_CM] cm breit, wie
+ * bei einem gewöhnlichen Buch) und liegen bei jedem Buch anders: so groß, dass der Bildschirmrand
+ * sie anschneidet (issue #56). Von vorne oben gesehen ist die Tischfläche in der Tiefe gestaucht
+ * ([TILT]), Höhen etwas weniger ([RISE]). Tagsüber fällt Licht von hinten links ein; dazu kommt
+ * von oben, außerhalb des Bildschirms, ein flackerndes Licht (siehe [Desk.light]). Gegenstände
+ * stehen hinter dem Buch oder liegen davor, nie darunter (issue #48).
  */
 internal object Desk {
 
@@ -60,20 +61,18 @@ internal object Desk {
     /** Nur leicht unscharf: Tisch und Dinge darauf sollen gut zu erkennen sein. */
     private const val BLUR = 1
 
-    /** Seitenbreite eines alten Buchs in Zentimetern: daraus folgt der Maßstab auf dem Tisch. */
-    private const val PAGE_CM = BOOK_PAGE_CM
-
     /**
      * Malt den Tisch für einen Bildschirm von [width] × [height] Pixeln. Mit [place] liegt dort das
-     * aufgeschlagene Buch und die Gegenstände liegen drumherum; ohne (Slideshow) nur Holz.
+     * aufgeschlagene Buch und die Gegenstände liegen drumherum, angeordnet nach [seed] (jedes Buch
+     * hat seinen eigenen Tisch); ohne (Slideshow) nur Holz.
      */
-    fun paint(width: Int, height: Int, place: BookPlace?, dark: Boolean): Bitmap {
+    fun paint(width: Int, height: Int, place: BookPlace?, dark: Boolean, seed: Int = 0): Bitmap {
         val deskWidth = (width * WIDTH).roundToInt()
         val bw = max(1, (deskWidth * SCALE).roundToInt())
         val bh = max(1, (height * SCALE).roundToInt())
         val sx = bw / deskWidth.toFloat()
         val sy = bh / height.toFloat()
-        val c = (place?.pageWidth ?: width) / PAGE_CM
+        val c = (place?.pageWidth ?: width) / BOOK_PAGE_CM
 
         val pixels = IntArray(bw * bh)
         Wood(c, height.toFloat()).fill(pixels, bw, bh, sx, sy)
@@ -87,20 +86,24 @@ internal object Desk {
         canvas.daylight(w * WIDTH, h, dark)
         if (place != null) {
             canvas.bookShadow(w, place, c)
-            canvas.objects(w, place, c)
-        }
-        // Abends liegt alles im Dunkeln, nur um die brennende Kerze ist es hell und warm.
-        if (dark) {
-            if (place != null) canvas.candleNight(w, h, place, c)
-            else canvas.drawRect(0f, 0f, w * WIDTH, h, paint(0xA6000000.toInt()))
+            canvas.objects(w, place, place.pageWidth / OBJECT_PAGE_CM, seed)
+            canvas.lamp(w, h, dark)
+        } else if (dark) {
+            canvas.drawRect(0f, 0f, w * WIDTH, h, paint(0xA6000000.toInt()))
         }
         Blur.apply(bitmap, BLUR)
         return bitmap
     }
 }
 
-/** Seitenbreite eines alten Buchs in Zentimetern (siehe [Desk]). */
+/** Seitenbreite in Zentimetern für Holz und Buchschatten: ein großes altes Buch. */
 private const val BOOK_PAGE_CM = 23f
+
+/**
+ * Seitenbreite in Zentimetern für die Gegenstände: ein gewöhnliches Buch. Brille, Brief und
+ * Feder wirken so neben dem Buch so groß wie in echt (issue #56).
+ */
+private const val OBJECT_PAGE_CM = 15f
 
 /** Neigung der Ansicht: Tiefe auf dem Tisch wird so gestaucht (Kreise werden flache Ellipsen). */
 private const val TILT = 0.64f
@@ -116,7 +119,7 @@ private const val RISE = 0.77f
  * dunklere Zonen und feine Fasern. Weil der Tisch unscharf ist, zählt vor allem die grobe
  * Zeichnung. [c] ist der Maßstab (Pixel pro Zentimeter).
  */
-private class Wood(private val c: Float, private val height: Float) {
+internal class Wood(private val c: Float, private val height: Float) {
     private val boardCm = 13.5f
     private val seed = 41
 
@@ -252,135 +255,109 @@ private fun Canvas.bookShadow(w: Float, place: BookPlace, c: Float) {
 
 // ------------------------------------------------------------------ Anordnung
 
+/** Was auf dem Tisch liegt. */
+private enum class Thing { QUILL, INKWELL, SPECTACLES, LETTER }
+
 /**
- * Hinter dem Buch (über seiner Oberkante) liegen Feder und Tintenfass, davor (unter der Unterkante)
- * Brille und Brief. Alles mit gut zwei Zentimetern Abstand zum Buch, nie darunter.
+ * Hinter dem Buch (über seiner Oberkante) und davor (unter der Unterkante) liegt je links und rechts
+ * ein Gegenstand, mit ein bis vier Zentimetern Abstand zum Buch, nie darunter. Wo was liegt, wie
+ * weit außen und wie schräg, entscheidet [seed]. Weil die Ränder um das Buch schmal sind, ragen
+ * die Gegenstände über den Bildschirmrand hinaus und sind nur angeschnitten zu sehen (issue #56).
+ *
+ * Das Tintenfass steht aufrecht und kommt immer nach hinten: Vorn würde es ins Buch ragen.
+ * [c] ist der Maßstab der Gegenstände (Pixel pro Zentimeter).
  */
-private fun Canvas.objects(w: Float, place: BookPlace, c: Float) {
+private fun Canvas.objects(w: Float, place: BookPlace, c: Float, seed: Int) {
+    val random = Random(seed)
     val top = place.top.toFloat()
     val bottom = place.bottom.toFloat()
-    val gap = 2.4f * c * TILT
+    fun gap() = (1f + 3f * random.nextFloat()) * c * TILT
+    fun between(a: Float, b: Float) = a + (b - a) * random.nextFloat()
 
-    // Links vor dem Buch: zusammengeklappte Lesebrille.
-    spectacles(w * 0.5f, bottom + gap, c)
-    // Links hinter dem Buch: Kerze im Messingleuchter. Abends brennt sie (die Flamme malt der Reader).
-    val spot = candleSpot(w, place, c)
-    candle(spot.x, spot.y, c)
+    val inkLeft = random.nextBoolean()
+    // Die übrigen Plätze als (hinten?, links?)
+    val slots = mutableListOf(true to !inkLeft, false to true, false to false)
+    slots.shuffle(random)
+    val flat = listOf(Thing.QUILL, Thing.SPECTACLES, Thing.LETTER).shuffled(random)
+    val placed = listOf(Triple(Thing.INKWELL, true, inkLeft)) + flat.mapIndexed { i, t -> Triple(t, slots[i].first, slots[i].second) }
 
-    // Rechts hinter dem Buch: Schreibfeder auf dem Tisch, daneben das Tintenfass.
-    quill(w * 1.08f, top - gap - 0.5f * c * TILT, c)
-    val inkR = 2.8f * c
-    inkwell(w * 1.72f, top - gap - 0.6f * c * TILT - inkR * TILT, inkR, c)
-    // Rechts vor dem Buch: Brief mit Wachssiegel.
-    letter(w * 1.46f, bottom + gap, c)
+    // Hinten zuerst: Was vorn liegt, ist näher und wird darüber gemalt.
+    for ((thing, back, left) in placed.sortedBy { !it.second }) {
+        // Mitte innerhalb der eigenen Bildschirmhälfte, eher nach außen als zum Bundsteg.
+        val half = if (left) 0f else w
+        val outward = between(0.08f, 0.62f)
+        val x = if (left) half + outward * w else half + (1f - outward) * w
+        when (thing) {
+            Thing.INKWELL -> {
+                val r = 2.8f * c
+                inkwell(x, top - gap() - r * TILT, r, c)
+            }
+            Thing.QUILL -> {
+                // Spitze zum Buch, Fahne schräg nach außen und vom Buch weg.
+                val spread = between(25f, 50f)
+                val away = if (back) -1f else 1f
+                val angle = if (left) away * (180f - spread) else away * spread
+                quill(x, if (back) top - gap() else bottom + gap(), c, angle)
+            }
+            Thing.SPECTACLES -> {
+                val turn = between(-16f, 12f)
+                val height = SPECTACLES_DEPTH * c
+                spectacles(x, if (back) top - gap() - height else bottom + gap(), c, turn)
+            }
+            Thing.LETTER -> {
+                val turn = between(-14f, 14f)
+                val depth = letterDepth(c, turn)
+                letter(x, if (back) top - gap() - depth else bottom + gap(), c, turn)
+            }
+        }
+    }
 }
 
-// ------------------------------------------------------------------ Kerze
-
-/** Maße der Kerze in Zentimetern. */
-private const val CANDLE_SAUCER = 3.0f
-private const val CANDLE_R = 0.95f
-private const val CANDLE_H = 4.4f
-private const val CANDLE_WICK = 0.55f
-
-/** Mitte des Leuchterbodens: links hinter dem Buch, nahe am Bundsteg. */
-private fun candleSpot(w: Float, place: BookPlace, c: Float): android.graphics.PointF {
-    val gap = 2.4f * c * TILT
-    return android.graphics.PointF(w * 0.6f, place.top - gap - CANDLE_SAUCER * c * TILT)
-}
-
-/** Spitze des Dochts in Pixeln des ganzen Tischs ([Desk.WIDTH] Bildschirme breit), für die Flamme. */
-internal fun Desk.candleWick(width: Int, place: BookPlace): Offset {
-    val c = place.pageWidth / BOOK_PAGE_CM
-    val spot = candleSpot(width.toFloat(), place, c)
-    val top = spot.y - 0.35f * RISE * c - CANDLE_H * RISE * c
-    return Offset(spot.x, top - CANDLE_WICK * RISE * c)
-}
+// ------------------------------------------------------------------ Licht von oben
 
 /**
- * Nacht auf dem Tisch: Je weiter von der Kerzenflamme, desto dunkler; nahe dabei ein warmer Schein.
- * Das Flackern malt der Reader darüber.
+ * Wie weit über dem Bildschirm die Lampe hängt, in Bildschirmhöhen. Ihr Licht fällt von oben auf
+ * Tisch und Buch und flackert (das Flackern malt der Reader, siehe [Desk.light]).
  */
-private fun Canvas.candleNight(w: Float, h: Float, place: BookPlace, c: Float) {
-    val wick = Desk.candleWick(w.roundToInt(), place)
-    val reach = 1.25f * w
-    drawRect(0f, 0f, w * Desk.WIDTH, h, Paint().apply {
+private const val LAMP_ABOVE = 0.35f
+
+/**
+ * Wo das Licht über dem Tisch hängt, in Pixeln des ganzen Tischs ([Desk.WIDTH] Bildschirme breit):
+ * über dem Bundsteg, oberhalb des Bildschirms. Man sieht nur seinen Schein, nie die Lampe.
+ */
+internal fun Desk.light(width: Int, height: Int): Offset = Offset(width.toFloat(), -LAMP_ABOVE * height)
+
+/** Wie weit das Licht der Lampe reicht, bei einem Bildschirm von [height] Pixeln Höhe. */
+internal fun Desk.lightReach(height: Int): Float = 1.55f * height
+
+/**
+ * Schein der Lampe auf dem Tisch. Abends liegt alles im Dunkeln, nur nach oben zur Lampe hin ist es
+ * hell und warm; tagsüber nur ein warmer Hauch über dem Tageslicht.
+ */
+private fun Canvas.lamp(w: Float, h: Float, dark: Boolean) {
+    val light = Desk.light(w.roundToInt(), h.roundToInt())
+    val reach = Desk.lightReach(h.roundToInt())
+    if (dark) {
+        drawRect(0f, 0f, w * Desk.WIDTH, h, Paint().apply {
+            shader = RadialGradient(
+                light.x, light.y, reach,
+                longArrayOf(0x10000000, 0x46000000, 0x90000000, 0xB8000000).map { it.toInt() }.toIntArray(),
+                floatArrayOf(0f, 0.3f, 0.65f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        })
+    }
+    val glow = 0.75f * h
+    drawCircle(light.x, light.y, glow, Paint().apply {
         shader = RadialGradient(
-            wick.x, wick.y, reach,
-            longArrayOf(0x10000000, 0x50000000, 0x96000000, 0xB4000000).map { it.toInt() }.toIntArray(),
-            floatArrayOf(0f, 0.18f, 0.5f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    })
-    val glow = 0.45f * w
-    drawCircle(wick.x, wick.y, glow, Paint().apply {
-        shader = RadialGradient(
-            wick.x, wick.y, glow,
-            longArrayOf(0x58FF9A40, 0x24FF8030, 0x00000000).map { it.toInt() }.toIntArray(),
-            floatArrayOf(0f, 0.4f, 1f),
+            light.x, light.y, glow,
+            (if (dark) longArrayOf(0x50FF9A40, 0x20FF8030, 0x00000000) else longArrayOf(0x24FFC070, 0x0CFFB060, 0x00000000))
+                .map { it.toInt() }.toIntArray(),
+            floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP,
         )
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
     })
-}
-
-/** Ein Zentimeter auf dem Tisch in Pixeln, bei einer Seitenbreite von [pageWidth] Pixeln. */
-internal fun Desk.centimeter(pageWidth: Int): Float = pageWidth / BOOK_PAGE_CM
-
-/**
- * Weiße Kerze in einem flachen Messingleuchter, ein wenig heruntergebrannt, mit Wachstropfen.
- * ([cx], [cy]) ist die Mitte des Leuchterbodens.
- */
-private fun Canvas.candle(cx: Float, cy: Float, c: Float) {
-    val rise = RISE * c
-    val saucerR = CANDLE_SAUCER * c
-    val saucerRy = saucerR * TILT
-    softShadow(cx + 1.6f * c, cy + 0.6f * c, saucerR * 1.15f, saucerRy * 1.2f, 0.5f, 0.6f * c)
-    // Leuchter: flache Schale mit Rand, innen etwas dunkler.
-    val rimH = 0.35f * rise
-    cylinder(cx, cy, saucerR, rimH, brassShader(cx - saucerR, cx + saucerR))
-    drawOval(cx - saucerR, cy - rimH - saucerRy, cx + saucerR, cy - rimH + saucerRy, paint().apply { shader = brassShader(cx - saucerR, cx + saucerR) })
-    val dishR = saucerR * 0.82f
-    drawOval(cx - dishR, cy - rimH - dishR * TILT, cx + dishR, cy - rimH + dishR * TILT, paint(0x55301C06))
-    drawOval(cx - saucerR, cy - rimH - saucerRy, cx + saucerR, cy - rimH + saucerRy, stroke(0x80FFF0C0.toInt(), 0.12f * c))
-    // Griff: ein Ring rechts am Rand.
-    val ringR = 0.75f * c
-    drawOval(cx + saucerR - 0.2f * c, cy - rimH - ringR * TILT * 1.6f, cx + saucerR + 1.3f * c, cy - rimH + ringR * TILT * 1.6f, stroke(0xFFB88A3C.toInt(), 0.28f * c))
-    // Kerze aus Bienenwachs, Licht von links.
-    val r = CANDLE_R * c
-    val base = cy - rimH
-    val h = CANDLE_H * rise
-    val wax = LinearGradient(
-        cx - r, 0f, cx + r, 0f,
-        longArrayOf(0xFFD9CCA6, 0xFFFFF6DE, 0xFFF0E4C2, 0xFFC9B88E, 0xFFA8966C).map { it.toInt() }.toIntArray(),
-        floatArrayOf(0f, 0.25f, 0.5f, 0.8f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    cylinder(cx, base, r, h, wax)
-    val top = base - h
-    // Oben eine flache Mulde aus geschmolzenem Wachs.
-    drawOval(cx - r, top - r * TILT, cx + r, top + r * TILT, paint(0xFFF6EDD3.toInt()))
-    drawOval(cx - r * 0.7f, top - r * TILT * 0.7f, cx + r * 0.7f, top + r * TILT * 0.7f, paint(0x30A08050))
-    // Zwei Wachstropfen, die am Rand heruntergelaufen sind.
-    for ((dx, len) in listOf(-0.55f to 1.6f, 0.35f to 0.9f)) {
-        val x = cx + dx * r
-        val y0 = top + r * TILT * 0.8f
-        val drip = Path().apply {
-            moveTo(x - 0.16f * c, y0)
-            lineTo(x - 0.12f * c, y0 + len * rise)
-            quadTo(x, y0 + len * rise + 0.3f * c, x + 0.12f * c, y0 + len * rise)
-            lineTo(x + 0.16f * c, y0)
-            close()
-        }
-        drawPath(drip, paint(0xFFF8F0DA.toInt()))
-        drawPath(drip, stroke(0x30705030, 0.05f * c))
-    }
-    // Docht, leicht gebogen und verkohlt.
-    val wick = CANDLE_WICK * rise
-    drawPath(Path().apply {
-        moveTo(cx, top)
-        quadTo(cx + 0.05f * c, top - wick * 0.6f, cx + 0.12f * c, top - wick)
-    }, stroke(0xFF2A1E14.toInt(), 0.14f * c))
 }
 
 // ------------------------------------------------------------------ Tintenfass und Feder
@@ -458,16 +435,20 @@ private fun Canvas.inkwell(cx: Float, cy: Float, r: Float, c: Float) {
 }
 
 /**
- * Schreibfeder, flach auf dem Tisch: Spitze bei ([x], [y]) nach vorn links, die Fahne schräg nach
- * hinten rechts. Länge 30 cm; was über den oberen Rand ragt, ist nicht zu sehen.
+ * Schreibfeder, flach auf dem Tisch: Spitze bei ([x], [y]), die Fahne in Richtung [angle] (Grad in
+ * der Tischebene: 0 = nach rechts, -90 = nach hinten, 90 = nach vorn). Länge 30 cm; was über den
+ * Bildschirmrand ragt, ist nicht zu sehen.
  */
-private fun Canvas.quill(x: Float, y: Float, c: Float) {
+private fun Canvas.quill(x: Float, y: Float, c: Float, angle: Float) {
     val length = 30f * c
-    val angle = -40f
     save()
     translate(x, y)
     scale(1f, TILT)
     rotate(angle)
+    // Die breite Seite der Fahne liegt immer hinten (vom Betrachter weg).
+    val rad = angle * PI.toFloat() / 180f
+    val mirrored = cos(rad) < 0f
+    if (mirrored) scale(1f, -1f)
     // Leicht gebogener Kiel entlang der x-Achse (in der Tischebene)
     fun bend(t: Float) = -0.9f * c * sin(PI.toFloat() * t)
     val vaneStart = 0.26f
@@ -493,7 +474,10 @@ private fun Canvas.quill(x: Float, y: Float, c: Float) {
     }
     // Schatten: Die Feder liegt auf dem gebogenen Kiel, die Fahne schwebt etwas.
     save()
-    translate(0.35f * c, 0.55f * c)
+    // Der Schatten fällt auf dem Tisch nach vorn rechts, wie die Feder auch liegt.
+    val shadowX = 0.45f * c
+    val shadowY = 0.75f * c
+    translate(shadowX * cos(rad) + shadowY * sin(rad), (-shadowX * sin(rad) + shadowY * cos(rad)) * if (mirrored) -1f else 1f)
     drawPath(vane, paint(0x60000000).apply { maskFilter = BlurMaskFilter(0.35f * c, BlurMaskFilter.Blur.NORMAL) })
     drawLine(0f, 0f, length, 0f, stroke(0x70000000, 0.35f * c).apply { maskFilter = BlurMaskFilter(0.2f * c, BlurMaskFilter.Blur.NORMAL) })
     restore()
@@ -540,18 +524,21 @@ private fun vaneShape(s: Float): Float = sin(PI.toFloat() * s.coerceIn(0f, 1f).p
 
 // ------------------------------------------------------------------ Brille und Brief
 
+/** Wie weit die Brille in die Tiefe reicht (Zentimeter auf dem Bildschirm, mit Bügeln). */
+private const val SPECTACLES_DEPTH = 4.6f
+
 /**
- * Zusammengeklappte Lesebrille mit runden Gläsern und Messingfassung. Die Gläser stehen schräg,
- * die Bügel liegen dahinter auf dem Tisch. [top] ist der hinterste Punkt.
+ * Zusammengeklappte Lesebrille mit runden Gläsern und Messingfassung, um [turn] Grad gedreht.
+ * Die Gläser stehen schräg, die Bügel liegen dahinter auf dem Tisch. [top] ist der hinterste Punkt.
  */
-private fun Canvas.spectacles(cx: Float, top: Float, c: Float) {
+private fun Canvas.spectacles(cx: Float, top: Float, c: Float, turn: Float) {
     val r = 2.2f * c
     val lensTilt = 0.8f
     val ry = r * lensTilt
     val spread = 3.15f * c
     val cy = top + ry + 0.3f * c
     save()
-    rotate(-5f, cx, cy)
+    rotate(turn, cx, cy)
     // Schatten der Fassung fallen nach vorn auf den Tisch.
     for (dx in floatArrayOf(-spread, spread)) {
         drawOval(cx + dx - r + 0.5f * c, cy - ry * 0.4f + 0.9f * c, cx + dx + r + 0.5f * c, cy + ry * 0.75f + 0.9f * c,
@@ -606,17 +593,24 @@ private fun Canvas.spectacles(cx: Float, top: Float, c: Float) {
     restore()
 }
 
+/** Halbe Breite und halbe Höhe des Briefumschlags in Zentimetern. */
+private const val LETTER_HW = 7.5f
+private const val LETTER_HH = 5.25f
+
+/** Wie weit der um [angle] Grad gedrehte Brief auf dem Bildschirm in die Tiefe reicht (Pixel). */
+private fun letterDepth(c: Float, angle: Float): Float {
+    val rad = angle * PI.toFloat() / 180f
+    return 2f * (LETTER_HW * abs(sin(rad)) + LETTER_HH * cos(rad)) * c * TILT
+}
+
 /**
  * Brief im Umschlag aus gelblichem Büttenpapier, die Klappe mit rotem Wachssiegel verschlossen.
- * Er liegt leicht schräg; [top] ist sein hinterster Punkt.
+ * Er liegt um [angle] Grad schräg; [top] ist sein hinterster Punkt.
  */
-private fun Canvas.letter(cx: Float, top: Float, c: Float) {
-    val hw = 7.5f * c
-    val hh = 5.25f * c
-    val angle = -4f
-    val rad = angle * PI.toFloat() / 180f
-    val halfDepth = hw * abs(sin(rad)) + hh * cos(rad)
-    val cy = top + halfDepth * TILT
+private fun Canvas.letter(cx: Float, top: Float, c: Float, angle: Float) {
+    val hw = LETTER_HW * c
+    val hh = LETTER_HH * c
+    val cy = top + letterDepth(c, angle) / 2f
     save()
     translate(cx, cy)
     scale(1f, TILT)

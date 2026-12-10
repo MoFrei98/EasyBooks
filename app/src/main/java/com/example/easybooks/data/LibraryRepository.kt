@@ -105,6 +105,9 @@ class LibraryRepository(
             )
         }
 
+    /** Neuer Einband vom Buchbinder (issue #58). */
+    suspend fun updateBinding(uuid: String, binding: Binding) = update(uuid) { it.copy(binding = binding) }
+
     fun coverFile(book: Book): File = File(context.filesDir, "covers/${book.uuid}.jpg")
 
     /** Cover und gespeicherte Analyse für "Groß" eines Buchs löschen. */
