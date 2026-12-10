@@ -58,7 +58,12 @@ private class SyntheticPage(val width: Int = 600, val height: Int = 900) {
 }
 
 /** Seite mit Fließtext: Absätze mit eingerückter erster Zeile und kurzer letzter Zeile. */
-private fun prosePage(paragraphs: Int = 3, linesPerParagraph: Int = 5, hyphenLine: Int = -1): SyntheticPage {
+private fun prosePage(
+    paragraphs: Int = 3,
+    linesPerParagraph: Int = 5,
+    hyphenLine: Int = -1,
+    hyphenLines: Set<Int> = setOf(hyphenLine),
+): SyntheticPage {
     val page = SyntheticPage()
     var baseline = 60
     var lineNo = 0
@@ -69,7 +74,7 @@ private fun prosePage(paragraphs: Int = 3, linesPerParagraph: Int = 5, hyphenLin
             val words = if (last) listOf(4, 3, 5) else listOf(5, 3, 6, 4, 7, 3, 5, 4, 6).let { w ->
                 if (indent > 0) w.dropLast(1) else w
             }
-            page.line(40 + indent, baseline, words, hyphenAtEnd = lineNo == hyphenLine)
+            page.line(40 + indent, baseline, words, hyphenAtEnd = lineNo in hyphenLines && !last)
             baseline += 30
             lineNo++
         }
@@ -101,6 +106,56 @@ class ReflowAnalyzerTest {
         val word = text.lines[2].words.last()
         assertTrue(word.stemRight in (word.left + 1) until word.hyphenLeft)
         assertEquals(word.right, word.hyphenLeft + 6)
+    }
+
+    @Test
+    fun `hyphen touching the last letter is found`() {
+        // Issue #57: In Serifenschriften und kursiv berührt der Strich den Buchstaben davor.
+        val page = SyntheticPage()
+        for (b in listOf(60, 90, 120, 150)) {
+            val x = page.line(40, b, listOf(5, 3, 6))
+            page.rect(x, b - 8, 6, 2)
+        }
+        val text = page.analyze()
+        assertEquals(4, text.lines.size)
+        for (line in text.lines) {
+            val word = line.words.last()
+            assertTrue(word.hyphenated)
+            assertEquals(word.right - 6, word.hyphenLeft)
+            assertEquals(word.hyphenLeft, word.stemRight)
+        }
+    }
+
+    @Test
+    fun `hyphen joined to the letter only by faint pixels is found`() {
+        val page = SyntheticPage()
+        val faint = 0xFFC8C8C8.toInt()
+        for (b in listOf(60, 90, 120, 150)) {
+            val x = page.line(40, b, listOf(5, 3, 6))
+            page.rect(x, b - 8, 1, 2, faint)
+            page.rect(x + 1, b - 8, 6, 2)
+        }
+        for (line in page.analyze().lines) {
+            val word = line.words.last()
+            assertTrue(word.hyphenated)
+            assertEquals(word.right - 6, word.hyphenLeft)
+            assertEquals(word.hyphenLeft - 1, word.stemRight)
+        }
+    }
+
+    @Test
+    fun `plus sign and middle dot at the line end are no hyphens`() {
+        val page = SyntheticPage()
+        for (b in listOf(60, 90, 120, 150)) {
+            val x = page.line(40, b, listOf(5, 3, 6)) + 2
+            if (b < 120) {
+                page.rect(x, b - 8, 16, 2)
+                page.rect(x + 7, b - 15, 2, 16)
+            } else {
+                page.rect(x, b - 8, 3, 3)
+            }
+        }
+        assertTrue(page.analyze().lines.none { it.words.last().hyphenated })
     }
 
     @Test
@@ -251,6 +306,45 @@ class ReflowLayouterTest {
             val gap = next.dstX - (piece.dstX + piece.dstWidth)
             assertEquals((word.hyphenLeft - word.stemRight).toFloat(), gap, 0.5f)
         }
+    }
+
+    @Test
+    fun `hyphen never stands in the middle of a line`() {
+        // Issue #57: Bei großer Schrift blieb ein Trennstrich am Ende einer kurzen Zeile stehen,
+        // weil sich die Zeile nicht auf volle Breite ziehen ließ, oder ein langes Wort wurde in
+        // einen kurzen Rest und den Rest der Zeile zerlegt.
+        val texts = List(3) { prosePage(hyphenLines = (0 until 15).toSet()).analyze() }
+        for (scale in listOf(1f, 1.6f, 2.2f, 2.8f, 3.4f, 4f, 4.6f)) {
+            val layouter = ReflowLayouter(BookStyle.from(texts), frame, scale)
+            texts.forEachIndexed { i, p -> layouter.add(i, p) }
+            for (page in layouter.finish()) {
+                val rows = page.placements.groupBy { it.dstY.toInt() / 2 }.values
+                for (row in rows) {
+                    val sorted = row.sortedBy { it.dstX }
+                    for ((i, p) in sorted.withIndex()) {
+                        val word = texts[p.page].lines.first { it.top == p.srcTop }.words.first { it.left == p.srcLeft }
+                        if (!word.hyphenated || p.srcRight != word.right) continue
+                        assertEquals("Strich nur am Zeilenende (Maßstab $scale)", sorted.lastIndex, i)
+                        if (sorted.size > 1) {
+                            assertEquals("Strich am rechten Rand (Maßstab $scale)", (frame.width - frame.marginX).toFloat(), p.dstX + p.dstWidth, 1f)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `long hyphenated word is squeezed onto its own line rather than split`() {
+        // Ein Wort, das ein wenig breiter als die Zeile ist, wird etwas kleiner statt getrennt.
+        val word = pages[0].lines[2].words.last()
+        val next = pages[0].lines[3].words.first()
+        val joined = (word.stemRight - word.left) + (word.hyphenLeft - word.stemRight) + next.width
+        val scale = 1.1f * frame.textWidth / joined
+        val placed = layout(scale).flatMap { it.placements }
+        val piece = placed.first { it.page == 0 && it.srcTop == pages[0].lines[2].top && it.srcLeft == word.left }
+        assertEquals(word.stemRight, piece.srcRight)
+        assertTrue(piece.scale < scale)
     }
 
     @Test
