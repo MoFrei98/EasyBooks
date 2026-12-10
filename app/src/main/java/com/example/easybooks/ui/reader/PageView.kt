@@ -166,16 +166,17 @@ internal fun PageView(
         val widthPx = with(density) { width.roundToPx() }
         val heightPx = with(density) { height.roundToPx() }
         val fray = with(density) { FrayDepth.toPx() }
-        val bitmap = rememberResult(page, widthPx, heightPx, crop, aged, darkPages, imagePage, cover) {
+        val design = LocalCoverDesign.current
+        val bitmap = rememberResult(page, widthPx, heightPx, crop, aged, darkPages, imagePage, cover, design.takeIf { cover || backCover }) {
             if (backCover) {
                 return@rememberResult withContext(Dispatchers.Default) {
-                    HardCover.backInside(widthPx, heightPx, darkPages, density.density)
+                    HardCover.backInside(widthPx, heightPx, darkPages, density.density, design)
                 }
             }
             val raw = vm.renderPage(page, widthPx, crop)
             when {
                 cover -> withContext(Dispatchers.Default) {
-                    HardCover.front(raw, widthPx, heightPx, darkPages, density.density)
+                    HardCover.front(raw, widthPx, heightPx, darkPages, density.density, design)
                 }
                 aged && imagePage != null -> withContext(Dispatchers.Default) {
                     AgedPaper.print(
@@ -191,14 +192,16 @@ internal fun PageView(
             backCover -> null
             else -> rememberBack(bitmap, aged && pageTurn == PageTurn.CURL && ownBack(page, pageCount, side, spread, coverFirst), darkPages)
         }
-        if (shutting) {
-            ClosingBook(width, height, darkPages, blankLeft = pageSide(source, spread, coverFirst) != PageSide.LEFT)
+        // Die Deckel zum Zuklappen schon bereitlegen: Der hintere Deckel folgt dem Finger, sobald er sich hebt.
+        val boards = if (backCover) rememberBackBoards(width, height, darkPages) else null
+        if (shutting && boards != null) {
+            ClosingBook(width, height, darkPages, blankLeft = pageSide(source, spread, coverFirst) != PageSide.LEFT, boards)
             return@PageBox
         }
         // Zurück in die Bibliothek: Das Buch klappt auf den Vorderdeckel zu (siehe [ClosingFront]).
         val frontBoard: suspend (Int, Int) -> ImageBitmap = { boardWidth, boardHeight ->
             val raw = if (coverFirst) vm.renderPage(0, boardWidth, cropOf(0)) else null
-            withContext(Dispatchers.Default) { HardCover.front(raw, boardWidth, boardHeight, darkPages, density.density) }
+            withContext(Dispatchers.Default) { HardCover.front(raw, boardWidth, boardHeight, darkPages, density.density, design) }
         }
         if (flipping && side == PageSide.LEFT) {
             ClosingFront(width, height, side, bitmap, darkPages, frontBoard)
@@ -252,19 +255,24 @@ internal fun ReflowPageView(
     PageBox(index, pageTurn, spread, coverFirst, side, pageOffset, onTap, modifier.onTopWhile(shutting || flipping)) {
         val frame = layout.params.frame
         val density = LocalDensity.current
-        if (shutting) {
+        val design = LocalCoverDesign.current
+        val frameWidth = with(density) { frame.width.toDp() }
+        val frameHeight = with(density) { frame.height.toDp() }
+        val boards = if (backCover) rememberBackBoards(frameWidth, frameHeight, darkPages) else null
+        if (shutting && boards != null) {
             ClosingBook(
-                width = with(density) { frame.width.toDp() },
-                height = with(density) { frame.height.toDp() },
+                width = frameWidth,
+                height = frameHeight,
                 darkPages = darkPages,
                 blankLeft = pageSide(index - 1, spread, coverFirst) != PageSide.LEFT,
+                boards = boards,
             )
             return@PageBox
         }
         if (backCover) {
             // Nach der letzten Seite: die Innenseite des hinteren Deckels (issue #50).
-            val inside = rememberResult(frame.width, frame.height, darkPages) {
-                withContext(Dispatchers.Default) { HardCover.backInside(frame.width, frame.height, darkPages, density.density) }
+            val inside = rememberResult(frame.width, frame.height, darkPages, design) {
+                withContext(Dispatchers.Default) { HardCover.backInside(frame.width, frame.height, darkPages, density.density, design) }
             }
             Sheet(
                 page = index,
@@ -293,13 +301,13 @@ internal fun ReflowPageView(
         val cover = side == PageSide.RIGHT && index == 0 && imageOnly
         // Im aufgeschlagenen Buch sind alle Blätter gleich groß, Bilder liegen auf dem Blatt.
         val fullSheet = spread && !cover
-        val bitmap = rememberResult(layout.params, index, aged, darkPages, cover, fullSheet) {
+        val bitmap = rememberResult(layout.params, index, aged, darkPages, cover, fullSheet, design.takeIf { cover }) {
             val raw = vm.renderReflowPage(layout, index, fullSheet)
             when {
                 raw == null -> null
                 cover -> withContext(Dispatchers.Default) {
                     val o = with(density) { CoverOverhang.roundToPx() }
-                    HardCover.front(raw, frame.width + o, frame.height + 2 * o, darkPages, density.density)
+                    HardCover.front(raw, frame.width + o, frame.height + 2 * o, darkPages, density.density, design)
                 }
                 aged -> withContext(Dispatchers.Default) {
                     AgedPaper.print(
@@ -328,7 +336,7 @@ internal fun ReflowPageView(
         // Zurück in die Bibliothek: Das Buch klappt auf den Vorderdeckel zu (siehe [ClosingFront]).
         val frontBoard: suspend (Int, Int) -> ImageBitmap = { boardWidth, boardHeight ->
             val raw = if (coverFirst) vm.renderReflowPage(layout, 0, false) else null
-            withContext(Dispatchers.Default) { HardCover.front(raw, boardWidth, boardHeight, darkPages, density.density) }
+            withContext(Dispatchers.Default) { HardCover.front(raw, boardWidth, boardHeight, darkPages, density.density, design) }
         }
         val pageWidth = with(density) { frame.width.toDp() }
         val pageHeight = with(density) { frame.height.toDp() }
@@ -447,6 +455,7 @@ private fun Sheet(
     val book = LocalOpenBook.current
     val faces = LocalBookFaces.current
     val turnFrom = LocalTurnFrom.current
+    val leather = LocalCoverDesign.current.leather
     val colorFilter = when {
         // Altes Papier: Die Seite ist schon auf das Papier gedruckt.
         readerColors.aged -> null
@@ -483,7 +492,7 @@ private fun Sheet(
                 val y = grabRootY()
                 val grabY = if (y.isNaN()) (visibleTop + visibleBottom) / 2f else y.coerceIn(visibleTop, visibleBottom)
                 if (side == PageSide.COVER) {
-                    drawHardCover(pageOffset().coerceAtMost(1f), bitmap, back, shadowColor, darkPages)
+                    drawHardCover(pageOffset().coerceAtMost(1f), bitmap, back, shadowColor, darkPages, leather)
                     return@Canvas
                 }
                 // Im aufgeschlagenen Buch steht auf der Rückseite die nächste Seite.
@@ -687,12 +696,13 @@ private fun ClosingFront(
     val boardWidth = with(density) { (width + overhang).roundToPx() }
     val boardHeight = with(density) { (height + overhang * 2).roundToPx() }
     val overhangPx = with(density) { overhang.roundToPx() }
-    val front = rememberResult(boardWidth, boardHeight, darkPages, "front") { frontBoard(boardWidth, boardHeight) }
-    val inside = rememberResult(boardWidth, boardHeight, darkPages, leftPage) {
+    val design = LocalCoverDesign.current
+    val front = rememberResult(boardWidth, boardHeight, darkPages, "front", design) { frontBoard(boardWidth, boardHeight) }
+    val inside = rememberResult(boardWidth, boardHeight, darkPages, leftPage, design) {
         withContext(Dispatchers.Default) {
             when {
-                side != PageSide.LEFT -> HardCover.inside(boardWidth, boardHeight, darkPages, density.density)
-                leftPage != null -> HardCover.pageOnBoard(leftPage, boardWidth, boardHeight, overhangPx, darkPages)
+                side != PageSide.LEFT -> HardCover.inside(boardWidth, boardHeight, darkPages, density.density, design)
+                leftPage != null -> HardCover.pageOnBoard(leftPage, boardWidth, boardHeight, overhangPx, darkPages, design)
                 else -> null
             }
         }
@@ -706,7 +716,7 @@ private fun ClosingFront(
             .graphicsLayer { if (side == PageSide.LEFT) translationX = size.width }
             .then(if (landing != null) Modifier.onGloballyPositioned { landing.front = it } else Modifier)
     ) {
-        drawHardCover(1f - close.progress(), front, inside, shade, darkPages)
+        drawHardCover(1f - close.progress(), front, inside, shade, darkPages, design.leather)
     }
 }
 
@@ -730,20 +740,16 @@ private const val ON_TOP = 100_000f
  * links ihre leere Rückseite ([blankLeft]).
  */
 @Composable
-private fun ClosingBook(width: Dp, height: Dp, darkPages: Boolean, blankLeft: Boolean) {
-    val density = LocalDensity.current
+private fun ClosingBook(
+    width: Dp,
+    height: Dp,
+    darkPages: Boolean,
+    blankLeft: Boolean,
+    boards: Pair<ImageBitmap, ImageBitmap>,
+) {
     val shut = LocalBookShut.current
     val readerColors = LocalReaderColors.current
     val overhang = CoverOverhang
-    val boardWidth = with(density) { (width + overhang).roundToPx() }
-    val boardHeight = with(density) { (height + overhang * 2).roundToPx() }
-    val overhangPx = with(density) { overhang.roundToPx() }
-    val boards = rememberResult(boardWidth, boardHeight, darkPages) {
-        withContext(Dispatchers.Default) {
-            HardCover.backInsideBoard(boardWidth, boardHeight, overhangPx, darkPages, density.density) to
-                HardCover.back(boardWidth, boardHeight, darkPages, density.density)
-        }
-    }
     if (blankLeft) {
         Paper(
             paperColor = readerColors.paper,
@@ -758,9 +764,27 @@ private fun ClosingBook(width: Dp, height: Dp, darkPages: Boolean, blankLeft: Bo
                 .size(width, height),
         ) {}
     }
+    val leather = LocalCoverDesign.current.leather
     Canvas(Modifier.size(width + overhang, height + overhang * 2)) {
-        val (inside, outside) = boards ?: return@Canvas
-        drawHardCover(shut(), inside, outside, readerColors.shade, darkPages)
+        val (inside, outside) = boards
+        drawHardCover(shut(), inside, outside, readerColors.shade, darkPages, leather)
+    }
+}
+
+/** Innen- und Außenseite des hinteren Deckels für eine Seite von [width] × [height] (siehe [ClosingBook]). */
+@Composable
+private fun rememberBackBoards(width: Dp, height: Dp, dark: Boolean): Pair<ImageBitmap, ImageBitmap>? {
+    val density = LocalDensity.current
+    val overhang = CoverOverhang
+    val boardWidth = with(density) { (width + overhang).roundToPx() }
+    val boardHeight = with(density) { (height + overhang * 2).roundToPx() }
+    val overhangPx = with(density) { overhang.roundToPx() }
+    val design = LocalCoverDesign.current
+    return rememberResult(boardWidth, boardHeight, dark, design) {
+        withContext(Dispatchers.Default) {
+            HardCover.backInsideBoard(boardWidth, boardHeight, overhangPx, dark, density.density, design) to
+                HardCover.back(boardWidth, boardHeight, dark, density.density, design)
+        }
     }
 }
 
@@ -792,8 +816,9 @@ private val PageSide.boundEdge: Int
 private fun rememberInside(front: ImageBitmap?, dark: Boolean): ImageBitmap? {
     val density = LocalDensity.current.density
     return if (front != null) {
-        rememberResult(front.width, front.height, dark) {
-            withContext(Dispatchers.Default) { HardCover.inside(front.width, front.height, dark, density) }
+        val design = LocalCoverDesign.current
+        rememberResult(front.width, front.height, dark, design) {
+            withContext(Dispatchers.Default) { HardCover.inside(front.width, front.height, dark, density, design) }
         }
     } else null
 }

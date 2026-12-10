@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.easybooks.R
+import com.example.easybooks.data.Binding
 import com.example.easybooks.easyBooksApp
 import com.example.easybooks.pdf.Crop
 import com.example.easybooks.pdf.CropMath
@@ -45,7 +46,13 @@ import kotlin.math.max
 sealed interface ReaderState {
     data object Loading : ReaderState
     data class Failed(val message: String, val canRemove: Boolean) : ReaderState
-    data class Ready(val title: String, val pageCount: Int) : ReaderState
+    /** Das Buch ist geöffnet; [author] und [binding] braucht sein Einband (issue #58). */
+    data class Ready(
+        val title: String,
+        val pageCount: Int,
+        val author: String? = null,
+        val binding: Binding = Binding.CLASSIC,
+    ) : ReaderState
 }
 
 /** Bildschirmgröße und gewünschte Schriftgröße für "Groß" (in Pixeln). */
@@ -128,7 +135,7 @@ class ReaderViewModel(app: Application, private val bookId: String) : AndroidVie
         easyBooks.appScope.launch {
             repo.update(bookId) { it.copy(lastOpenedAt = now, pageCount = doc.pageCount) }
         }
-        _state.value = ReaderState.Ready(title = book.title, pageCount = doc.pageCount)
+        _state.value = ReaderState.Ready(title = book.title, pageCount = doc.pageCount, author = book.author, binding = book.binding)
     }
 
     private fun fail(@StringRes message: Int, canRemove: Boolean = true) {

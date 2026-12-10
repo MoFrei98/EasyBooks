@@ -1,12 +1,9 @@
 package com.example.easybooks.ui.library
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardActions
@@ -31,7 +28,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -60,32 +56,26 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -108,11 +98,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import com.example.easybooks.ui.theme.EasyBooksType
 import com.example.easybooks.ui.theme.Fleur
 import com.example.easybooks.ui.theme.FlourishDivider
-import com.example.easybooks.ui.theme.LeatherFrame
+import com.example.easybooks.ui.binding.BinderyActivity
+import com.example.easybooks.ui.theme.inBookFont
 import com.example.easybooks.ui.theme.LeatherTopBar
 import com.example.easybooks.ui.theme.LocalDarkTheme
 import com.example.easybooks.ui.theme.Palette
@@ -126,8 +119,6 @@ import com.example.easybooks.ui.theme.onWall
 import com.example.easybooks.ui.theme.AddBookSign
 import com.example.easybooks.ui.theme.LocalDecorated
 import com.example.easybooks.ui.theme.Textures
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Offene Dialoge der Bibliothek. */
@@ -137,7 +128,6 @@ private sealed interface LibraryDialog {
     data class RenameFolder(val path: String) : LibraryDialog
     data class DeleteFolder(val path: String) : LibraryDialog
     data class MoveBook(val book: Book) : LibraryDialog
-    data class EditDetails(val book: Book) : LibraryDialog
     data class RemoveBook(val book: Book) : LibraryDialog
     data class DeleteBook(val book: Book) : LibraryDialog
 }
@@ -346,14 +336,6 @@ fun LibraryScreen(
             onNewFolder = { dialog = LibraryDialog.CreateFolder(moveInto = d.book) },
             onDismiss = close,
         )
-        is LibraryDialog.EditDetails -> BookDetailsDialog(
-            book = d.book,
-            onSave = { title, first, last, year ->
-                vm.editDetails(d.book, title, first, last, year)
-                close()
-            },
-            onDismiss = close,
-        )
         is LibraryDialog.RemoveBook -> ConfirmDialog(
             title = stringResource(R.string.remove_title),
             text = stringResource(R.string.remove_text, d.book.title),
@@ -386,6 +368,7 @@ private fun LibraryGrid(
     onDialog: (LibraryDialog) -> Unit,
 ) {
     val gridState = rememberLazyGridState()
+    val context = LocalContext.current
     // Ganz oben steht die Bücherwand wieder wie am Anfang.
     LaunchedEffect(gridState) {
         snapshotFlow { gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0 }
@@ -428,7 +411,8 @@ private fun LibraryGrid(
                 onMove = {
                     onDialog(if (ui.hasLibraryFolder) LibraryDialog.MoveBook(book) else LibraryDialog.ChooseLibraryFolder)
                 },
-                onEditDetails = { onDialog(LibraryDialog.EditDetails(book)) },
+                // Einband und Details beim Buchbinder (issue #58).
+                onEditDetails = { BinderyActivity.start(context, book.uuid) },
                 onRemove = {
                     onDialog(if (book.inLibraryFolder) LibraryDialog.DeleteBook(book) else LibraryDialog.RemoveBook(book))
                 },
@@ -698,11 +682,16 @@ private fun FolderCard(
 @Composable
 private fun ShelfCompartment(tile: FolderTile, coverFile: (Book) -> File) {
     val dark = LocalDarkTheme.current
+    // Jedes Brett ist aus einem anderen Stück Holz geschnitten.
+    val wood = remember(tile.name) {
+        val random = kotlin.random.Random(tile.name.hashCode())
+        Textures.tiled(Textures.wood, scale = 1.5f, dx = random.nextFloat() * -768f, dy = random.nextFloat() * -384f)
+    }
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .aspectRatio(0.707f)
-            .drawBehind { drawPlank(dark, board = BoardHeight.toPx(), ledge = LedgeHeight.toPx()) },
+            .drawBehind { drawPlank(dark, wood, board = BoardHeight.toPx(), ledge = LedgeHeight.toPx(), drop = BracketDrop.toPx()) },
     ) {
         if (tile.covers.isEmpty()) {
             Fleur(
@@ -724,9 +713,10 @@ private fun ShelfCompartment(tile: FolderTile, coverFile: (Book) -> File) {
             order.forEachIndexed { slot, coverIndex ->
                 val book = tile.covers[coverIndex]
                 val (dx, angle) = placements[slot]
-                CoverImage(
+                BoundCover(
                     book = book,
                     file = coverFile(book),
+                    elevation = 3.dp,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         // Die Bücher stehen auf der Oberseite des Bretts, nicht davor.
@@ -737,55 +727,134 @@ private fun ShelfCompartment(tile: FolderTile, coverFile: (Book) -> File) {
                             translationX = shift * dx
                             rotationZ = angle
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                        }
-                        .shadow(3.dp, RoundedCornerShape(2.dp)),
+                        },
                 )
             }
         }
     }
 }
 
-/** Höhe des Regalbretts (Vorderkante und Oberseite). */
-private val BoardHeight = 12.dp
+/** Höhe des Regalbretts (Oberseite und Vorderkante). */
+private val BoardHeight = 16.dp
 
-/** Davon die Oberseite, auf der die Bücher stehen. */
-private val LedgeHeight = 4.dp
+/** Davon die Oberseite, auf der die Bücher stehen: von schräg oben gesehen. */
+private val LedgeHeight = 6.dp
 
-/** Schmales Holzbrett am unteren Rand mit Schatten an der Wand darunter. */
-private fun DrawScope.drawPlank(dark: Boolean, board: Float, ledge: Float) {
+/** So weit reichen die Konsolen unter dem Brett hinab (bis kurz vor den Namen des Ordners). */
+private val BracketDrop = 9.dp
+
+/**
+ * Wandbrett aus Holz am unteren Rand (issue #56): Man sieht von schräg oben auf seine Oberseite,
+ * vorn eine gerundete Kante mit eingestochener Zierrille, an den Enden wird es dunkler. Darunter
+ * tragen es zwei Holzkonsolen; Brett und Konsolen werfen Schatten auf die Wand.
+ */
+private fun DrawScope.drawPlank(dark: Boolean, wood: Brush, board: Float, ledge: Float, drop: Float) {
+    val u = 1.dp.toPx()
+    val w = size.width
     val top = size.height - board
-    val inset = 2.dp.toPx()
-    // Schatten des Bretts auf der Wand dahinter
+    val face = top + ledge
+    val bottom = size.height
+    // Die Hinterkante liegt an der Wand, weiter weg: etwas schmaler.
+    val back = ledge * 0.8f
+
+    // Schatten auf der Wand: dicht unter dem Brett dunkel, dann weich auslaufend.
     drawRect(
         Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = 0.32f),
+            0f to Color.Black.copy(alpha = 0.45f),
+            0.3f to Color.Black.copy(alpha = 0.22f),
             1f to Color.Transparent,
-            startY = size.height,
-            endY = size.height + 7.dp.toPx(),
+            startY = bottom,
+            endY = bottom + drop + 5 * u,
         ),
-        topLeft = Offset(inset, size.height),
-        size = Size(size.width - 2 * inset, 7.dp.toPx()),
+        topLeft = Offset(3 * u, bottom),
+        size = Size(w - 6 * u, drop + 5 * u),
     )
-    // Oberseite, von schräg oben gesehen
-    drawRect(
-        Brush.verticalGradient(listOf(Color(0xFF9C6A3E), Color(0xFFB98654)), startY = top, endY = top + ledge),
-        topLeft = Offset(0f, top),
-        size = Size(size.width, ledge),
+    for (x in floatArrayOf(w * 0.13f, w * 0.87f)) drawBracket(x, bottom, drop, u, wood, dark)
+
+    // Oberseite
+    val surface = Path().apply {
+        moveTo(back, top)
+        lineTo(w - back, top)
+        lineTo(w, face)
+        lineTo(0f, face)
+        close()
+    }
+    drawPath(surface, wood)
+    drawPath(
+        surface,
+        Brush.verticalGradient(
+            listOf(Color(0xFF3A2212).copy(alpha = 0.8f), Color(0xFFC4925E).copy(alpha = 0.45f)),
+            startY = top,
+            endY = face,
+        ),
     )
-    // Vorderkante
-    drawRect(Textures.woodBrush, topLeft = Offset(0f, top + ledge), size = Size(size.width, board - ledge))
+    // Fuge zur Wand
+    drawLine(Color.Black.copy(alpha = 0.6f), Offset(back, top), Offset(w - back, top), strokeWidth = 1.2f * u)
+
+    // Vorderkante: oben gerundet und im Licht, darunter die Zierrille, unten im Schatten.
+    val height = bottom - face
+    drawRect(wood, topLeft = Offset(0f, face), size = Size(w, height))
     drawRect(
         Brush.verticalGradient(
-            listOf(Color(0xFF8A5530).copy(alpha = 0.55f), Color(0xFF3E2213).copy(alpha = 0.75f)),
-            startY = top + ledge,
-            endY = size.height,
+            0f to Color(0xFFEBC08C).copy(alpha = 0.55f),
+            0.18f to Color(0xFF9A6438).copy(alpha = 0.25f),
+            0.55f to Color(0xFF6B4024).copy(alpha = 0.35f),
+            1f to Color(0xFF241208).copy(alpha = 0.8f),
+            startY = face,
+            endY = bottom,
         ),
-        topLeft = Offset(0f, top + ledge),
-        size = Size(size.width, board - ledge),
+        topLeft = Offset(0f, face),
+        size = Size(w, height),
     )
-    drawRect(Color(0xFFD9A874).copy(alpha = 0.7f), topLeft = Offset(0f, top + ledge), size = Size(size.width, 1.dp.toPx()))
-    drawRect(Textures.grainBrush, topLeft = Offset(0f, top), size = Size(size.width, board), alpha = 0.8f)
-    if (dark) drawRect(Color.Black.copy(alpha = 0.25f), topLeft = Offset(0f, top), size = Size(size.width, board))
+    val groove = face + height * 0.36f
+    drawLine(Color(0xFF1E0F06).copy(alpha = 0.7f), Offset(0f, groove), Offset(w, groove), strokeWidth = 0.9f * u)
+    drawLine(Color(0xFFD9A874).copy(alpha = 0.35f), Offset(0f, groove + u), Offset(w, groove + u), strokeWidth = 0.7f * u)
+    drawLine(Color(0xFFF2CF9E).copy(alpha = 0.7f), Offset(0f, face + 0.4f * u), Offset(w, face + 0.4f * u), strokeWidth = 0.8f * u)
+    // Gerundete Enden
+    val end = 5 * u
+    drawRect(
+        Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), startX = 0f, endX = end),
+        topLeft = Offset(0f, top),
+        size = Size(end, board),
+    )
+    drawRect(
+        Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.5f)), startX = w - end, endX = w),
+        topLeft = Offset(w - end, top),
+        size = Size(end, board),
+    )
+    drawRect(Textures.grainBrush, topLeft = Offset(0f, top), size = Size(w, board), alpha = 0.6f)
+    if (dark) {
+        drawPath(surface, Color.Black.copy(alpha = 0.3f))
+        drawRect(Color.Black.copy(alpha = 0.28f), topLeft = Offset(0f, face), size = Size(w, height))
+    }
+}
+
+/** Holzkonsole unter dem Brett, von vorn: oben so breit wie ein Daumen, unten gerundet und schmal. */
+private fun DrawScope.drawBracket(x: Float, y: Float, drop: Float, u: Float, wood: Brush, dark: Boolean) {
+    val half = 3.4f * u
+    val tip = 1.6f * u
+    val path = Path().apply {
+        moveTo(x - half, y)
+        lineTo(x + half, y)
+        cubicTo(x + half, y + drop * 0.5f, x + tip, y + drop * 0.6f, x + tip, y + drop - tip)
+        quadraticTo(x, y + drop + tip * 0.4f, x - tip, y + drop - tip)
+        cubicTo(x - tip, y + drop * 0.6f, x - half, y + drop * 0.5f, x - half, y)
+        close()
+    }
+    // Schatten auf der Wand, nach rechts unten versetzt
+    translate(1.6f * u, 1.2f * u) { drawPath(path, Color.Black.copy(alpha = 0.4f)) }
+    drawPath(path, wood)
+    drawPath(
+        path,
+        Brush.horizontalGradient(
+            listOf(Color(0xFF2A1509).copy(alpha = 0.75f), Color(0xFFB98654).copy(alpha = 0.35f), Color(0xFF2A1509).copy(alpha = 0.85f)),
+            startX = x - half,
+            endX = x + half,
+        ),
+    )
+    // Unter dem Brett liegt die Konsole im Schatten.
+    drawRect(Color.Black.copy(alpha = 0.35f), topLeft = Offset(x - half, y), size = Size(2 * half, 1.4f * u))
+    if (dark) drawPath(path, Color.Black.copy(alpha = 0.3f))
 }
 
 // ------------------------------------------------------------------- Bücher
@@ -814,16 +883,15 @@ private fun BookCard(
             .padding(8.dp)
     ) {
         Box(Modifier.graphicsLayer { alpha = present }) {
-            LeatherFrame(Modifier.fillMaxWidth()) {
-                CoverImage(
-                    book = book,
-                    file = coverFile,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.707f),
-                    flies = true,
-                )
-            }
+            // Das Buch steht so im Regal, wie es beim Buchbinder gebunden wurde (issue #58).
+            BoundCover(
+                book = book,
+                file = coverFile,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.707f),
+                flies = true,
+            )
             // Gelesene Bücher tragen oben rechts ein Wachssiegel, das über die Ecke hinaussteht.
             if (book.readState == ReadState.FINISHED) {
                 FinishedSeal(
@@ -837,7 +905,7 @@ private fun BookCard(
         Row(verticalAlignment = Alignment.Top) {
             Text(
                 text = book.title,
-                style = MaterialTheme.typography.titleSmall.onWall(dark),
+                style = MaterialTheme.typography.titleSmall.onWall(dark).inBookFont(book.binding.bookFont),
                 maxLines = 2,
                 minLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -901,46 +969,6 @@ private fun BookCard(
                 text = stringResource(R.string.book_new),
                 style = MaterialTheme.typography.bodySmall.onWall(dark),
                 color = MaterialTheme.colorScheme.primary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CoverImage(book: Book, file: File, modifier: Modifier = Modifier, flies: Boolean = false) {
-    // pageCount ändert sich, sobald ein neu gefundenes Buch sein Cover bekommen hat.
-    val cover by produceState<ImageBitmap?>(null, file.path, book.pageCount) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
-        }
-    }
-    // Mit [flies] kann das Cover beim Öffnen aus dem Regal zum Lesetisch fliegen (siehe [BookFlight]).
-    val flight = if (flies) LocalBookFlight.current else null
-    if (flight != null) {
-        DisposableEffect(flight, book.uuid) { onDispose { flight.forget(book.uuid) } }
-        LaunchedEffect(flight, book.uuid, cover) { cover?.let { flight.shelve(book.uuid, cover = it) } }
-    }
-    Box(
-        modifier
-            .then(if (flight != null) Modifier.onGloballyPositioned { flight.shelve(book.uuid, coords = it) } else Modifier)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        val bitmap = cover
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = stringResource(R.string.cover_description, book.title),
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                painterResource(R.drawable.ic_book),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(40.dp),
             )
         }
     }

@@ -387,15 +387,81 @@ object ReflowAnalyzer {
             val last = count - 1
             if (last > 0 && start(last) > lastWord.left && isHyphen(line, start(last), end(last))) {
                 words[words.lastIndex] = lastWord.copy(stemRight = end(last - 1), hyphenLeft = start(last))
+            } else {
+                attachedHyphen(line, lastWord)?.let { (stem, hyphen) ->
+                    words[words.lastIndex] = lastWord.copy(stemRight = stem, hyphenLeft = hyphen)
+                }
             }
             return line.copy(left = words.first().left, right = words.last().right, words = words)
+        }
+
+        /** Oberste und unterste Zeile mit sicherer Tinte in Spalte [x] einer Zeile, sonst `null`. */
+        private fun inkRows(line: TextLine, x: Int): IntRange? {
+            var top = -1
+            var bottom = -1
+            for (y in line.top until line.bottom) {
+                if (ink[y * width + x]) {
+                    if (top < 0) top = y
+                    bottom = y
+                }
+            }
+            return if (top < 0) null else top..bottom
+        }
+
+        /**
+         * Trennstrich, der beim Zerlegen in Buchstaben am letzten Buchstaben hängen geblieben ist.
+         * In Serifenschriften und kursiv steht er oft so dicht am Buchstaben, dass ihn nur blasse
+         * Kantenpixel verbinden, oder er berührt ihn sogar. Bleibt er unerkannt, steht er im neu
+         * umbrochenen Text mitten in der Zeile (Issue #57).
+         *
+         * @return rechter Rand des Wortes ohne Strich und linker Rand des Strichs
+         */
+        private fun attachedHyphen(line: TextLine, word: Word): Pair<Int, Int>? {
+            val xh = line.xHeight
+            if (xh <= 0) return null
+            var right = word.right - 1
+            while (right > word.left && inkRows(line, right) == null) right--
+            // Eigener Strich: Zwischen Buchstabe und Strich liegt eine Spalte ohne sichere Tinte.
+            var left = right
+            while (left > word.left && inkRows(line, left - 1) != null) left--
+            if (left > word.left && isHyphen(line, left, right + 1)) {
+                var stem = left - 1
+                while (stem > word.left && inkRows(line, stem) == null) stem--
+                return stem + 1 to left
+            }
+            // Strich berührt den Buchstaben: Rechts gibt es nur noch ein flaches Band auf halber x-Höhe.
+            val thick = max(2.0, xh * 0.3)
+            var band = inkRows(line, right) ?: return null
+            var start = right
+            while (start > word.left) {
+                val column = inkRows(line, start - 1) ?: break
+                val joined = min(band.first, column.first)..max(band.last, column.last)
+                if (joined.last - joined.first + 1 > thick) break
+                band = joined
+                start--
+            }
+            val length = right + 1 - start
+            // Davor muss ein Wortanfang stehen (mindestens zwei Buchstaben), nicht nur ein Zeichen wie + oder ~.
+            if (length < xh * 0.35 || length > xh * 0.9 || start - word.left < xh) return null
+            val aboveBaseline = line.baseline - (band.first + band.last) / 2.0
+            if (aboveBaseline < xh * 0.25 || aboveBaseline > xh * 0.75) return null
+            // Beim + liegt links vom senkrechten Strich derselbe flache Strich noch einmal.
+            var crossed = false
+            var x = start - 1
+            while (x >= word.left && x > start - xh * 0.6) {
+                val column = inkRows(line, x)
+                val flat = column != null && column.first >= band.first - 1 && column.last <= band.last + 1
+                if (!flat) crossed = true else if (crossed) return null
+                x--
+            }
+            return start to start
         }
 
         private fun isHyphen(line: TextLine, x0: Int, x1: Int): Boolean {
             val xh = line.xHeight
             if (xh <= 0) return false
             val w = x1 - x0
-            if (w < xh * 0.2 || w > xh * 0.8) return false
+            if (w < xh * 0.2 || w > xh * 0.9) return false
             var top = -1
             var bottom = -1
             for (y in line.top until line.bottom) {
@@ -410,10 +476,11 @@ object ReflowAnalyzer {
             }
             if (top < 0) return false
             val h = bottom - top + 1
-            if (h > max(2.0, xh * 0.3)) return false
+            // Flach: ein Mittelpunkt (·) ist so hoch wie breit.
+            if (h > max(2.0, xh * 0.3) || w < 1.8 * h) return false
             val center = (top + bottom) / 2.0
             val aboveBaseline = line.baseline - center
-            return aboveBaseline >= xh * 0.2 && aboveBaseline <= xh * 0.8
+            return aboveBaseline >= xh * 0.2 && aboveBaseline <= xh * 1.05
         }
     }
 

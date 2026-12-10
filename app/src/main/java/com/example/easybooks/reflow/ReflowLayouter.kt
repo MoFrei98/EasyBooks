@@ -284,8 +284,8 @@ class ReflowLayouter(
         var segments = ArrayList<Segment>()
         var width = 0f
         var available = frame.textWidth - style.indent
-        fun emit() {
-            lines += OutLine(segments, width)
+        fun emit(hyphen: Boolean = false) {
+            lines += OutLine(segments, width, hyphen)
             segments = ArrayList()
             width = 0f
             available = frame.textWidth.toFloat()
@@ -295,7 +295,9 @@ class ReflowLayouter(
             while (start < unit.size) {
                 val gap = if (segments.isEmpty()) 0f else wordGap
                 val whole = segment(unit, start, unit.lastIndex)
-                if (width + gap + whole.width <= available) {
+                // Ein langes Wort darf allein in einer Zeile etwas kleiner werden, statt getrennt zu werden.
+                val squeezed = segments.isEmpty() && whole.width * MIN_WORD_SHRINK <= available
+                if (width + gap + whole.width <= available || squeezed) {
                     segments += whole
                     width += gap + whole.width
                     start = unit.size
@@ -304,14 +306,20 @@ class ReflowLayouter(
                 var placed = false
                 for (m in unit.lastIndex - 1 downTo start) {
                     val part = segment(unit, start, m)
-                    if (width + gap + part.width <= available) {
-                        segments += part
-                        width += gap + part.width
-                        emit()
-                        start = m + 1
-                        placed = true
-                        break
-                    }
+                    val used = width + gap + part.width
+                    if (used > available) continue
+                    // Der Trennstrich gehört an den rechten Rand. Lässt sich die Zeile nicht auf volle
+                    // Breite ziehen, stünde er mitten auf der Seite: dann das ganze Wort in die nächste
+                    // Zeile. Nur ein Wort, das nicht einmal in eine leere Zeile passt, wird trotzdem
+                    // getrennt; dann wird die Zeile mit großen Lücken auf volle Breite gezogen.
+                    val movable = whole.width * MIN_WORD_SHRINK <= frame.textWidth
+                    if (segments.isNotEmpty() && movable && !justifiable(available - used, gaps = segments.size)) break
+                    segments += part
+                    width += gap + part.width
+                    emit(hyphen = true)
+                    start = m + 1
+                    placed = true
+                    break
                 }
                 if (placed) continue
                 if (segments.isNotEmpty()) {
@@ -329,6 +337,10 @@ class ReflowLayouter(
         if (segments.isNotEmpty()) emit()
         return lines
     }
+
+    /** Lässt sich [rest] freier Platz auf [gaps] Wortabstände verteilen (Blocksatz wie in [placeLine])? */
+    private fun justifiable(rest: Float, gaps: Int): Boolean =
+        rest <= 0f || (gaps > 0 && rest / gaps < MAX_JUSTIFY * wordGap)
 
     private fun placeLine(line: OutLine, style: ParagraphStyle, first: Boolean, last: Boolean) {
         val indent = if (first) style.indent else 0f
@@ -358,7 +370,7 @@ class ReflowLayouter(
             x = frame.marginX + (frame.textWidth - line.width * shrink) / 2f
         } else if (!last && line.segments.size > 1) {
             val extra = (available - line.width * shrink) / (line.segments.size - 1)
-            if (extra > 0f && extra < MAX_JUSTIFY * wordGap) gap += extra
+            if (extra > 0f && (extra < MAX_JUSTIFY * wordGap || line.hyphen)) gap += extra
         }
         val first0 = line.segments.first().pieces.first().token
         markStart(first0.page, first0.lineIndex)
@@ -443,7 +455,8 @@ class ReflowLayouter(
     private class Token(val page: Int, val lineIndex: Int, val line: TextLine, val word: Word, val lastInLine: Boolean)
     private class Piece(val token: Token, val right: Int, val dx: Float)
     private class Segment(val pieces: List<Piece>, val width: Float)
-    private class OutLine(val segments: List<Segment>, val width: Float)
+    /** @param hyphen endet mit einem Trennstrich, der an den rechten Rand gehört */
+    private class OutLine(val segments: List<Segment>, val width: Float, val hyphen: Boolean = false)
     private class LineRef(
         val line: TextLine,
         val page: Int,
@@ -467,6 +480,9 @@ class ReflowLayouter(
          * Flattersatz mitten im Absatz sähe sonst wie ein Absatzende aus.
          */
         private const val MAX_JUSTIFY = 5f
+
+        /** So weit darf ein Wort, das allein in einer Zeile steht, verkleinert werden (statt es zu trennen). */
+        private const val MIN_WORD_SHRINK = 0.85f
     }
 }
 

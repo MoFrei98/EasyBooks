@@ -43,7 +43,7 @@ internal enum class Scene {
 
 private data class SceneKey(val scene: Scene, val width: Int, val height: Int, val dark: Boolean)
 
-private data class DeskKey(val width: Int, val height: Int, val dark: Boolean, val place: BookPlace?)
+private data class DeskKey(val width: Int, val height: Int, val dark: Boolean, val place: BookPlace?, val seed: Int)
 
 /** Fertig gemalte Szenen und Tische, damit sie beim Zurückkehren nicht neu entstehen müssen. */
 private object SceneCache {
@@ -192,42 +192,44 @@ private fun sceneVeil(scene: Scene, dark: Boolean): Color = when (scene) {
 
 /**
  * Der Lesetisch im Reader (siehe [Desk]) für eine Fläche von [width] × [height] Pixeln. Mit
- * [objects] liegt dort das aufgeschlagene Buch an [place], drumherum die Gegenstände; bis die
- * Lage bekannt ist, gibt es noch kein Bild. Während ein neues Bild entsteht, bleibt das alte stehen.
+ * [objects] liegt dort das aufgeschlagene Buch an [place], drumherum die Gegenstände, angeordnet
+ * nach [seed]; bis die Lage bekannt ist, gibt es noch kein Bild. Während ein neues Bild entsteht,
+ * bleibt das alte stehen.
  */
 @Composable
-internal fun rememberDesk(width: Int, height: Int, dark: Boolean, objects: Boolean, place: BookPlace?): PaintedDesk? {
-    val key = DeskKey(width, height, dark, if (objects) place else null)
+internal fun rememberDesk(width: Int, height: Int, dark: Boolean, objects: Boolean, place: BookPlace?, seed: Int = 0): PaintedDesk? {
+    val key = DeskKey(width, height, dark, if (objects) place else null, seed)
     var desk by remember { mutableStateOf<PaintedDesk?>(null) }
     LaunchedEffect(key) {
         if (width <= 0 || height <= 0 || (objects && place == null)) return@LaunchedEffect
         val image = SceneCache.get(key) ?: withContext(Dispatchers.Default) {
-            Desk.paint(width, height, key.place, dark).asImageBitmap()
+            Desk.paint(width, height, key.place, dark, seed).asImageBitmap()
         }.also { SceneCache.put(key, it) }
-        desk = PaintedDesk(image, width, key.place, dark)
+        desk = PaintedDesk(image, width, height, key.place, dark)
     }
     return desk
 }
 
 /** Ein gemalter Lesetisch (siehe [rememberDesk]): das Bild und wo darauf das Buch liegt. */
-internal class PaintedDesk(val image: ImageBitmap, width: Int, place: BookPlace?, dark: Boolean) {
-    /** Abends brennt die Kerze hinter dem Buch: Spitze des Dochts auf dem ganzen Tisch, sonst null. */
-    val wick: Offset? = if (dark && place != null) Desk.candleWick(width, place) else null
+internal class PaintedDesk(val image: ImageBitmap, width: Int, height: Int, place: BookPlace?, val dark: Boolean) {
+    /**
+     * Neben dem Buch hängt über dem Bildschirm eine Lampe, deren Licht flackert: wo sie auf dem
+     * ganzen Tisch hängt, sonst (Slideshow) null.
+     */
+    val light: Offset? = if (place != null) Desk.light(width, height) else null
 
-    /** Ein Zentimeter auf dem Tisch in Pixeln. */
-    val centimeter: Float = Desk.centimeter(place?.pageWidth ?: width)
+    /** Wie weit ihr Licht reicht (Pixel). */
+    val reach: Float = Desk.lightReach(height)
 }
 
 /**
  * Zeichnet den Lesetisch [desk] (siehe [rememberDesk]) mit Deckkraft [shown]. [view] sagt, welcher
  * Teil zu sehen ist: 0 = links (neben einer linken Buchseite), 1 = rechts, dazwischen beim Blättern.
- * Abends brennt die Kerze; [candleTime] lässt ihre Flamme flackern (siehe [rememberCandleTime]).
  */
 internal fun Modifier.readerDesk(
     dark: Boolean,
     desk: PaintedDesk?,
     shown: () -> Float,
-    candleTime: () -> Float = { 0f },
     view: () -> Float,
 ): Modifier = drawBehind {
     drawRect(if (dark) Palette.Night else Palette.WoodDark)
@@ -240,11 +242,10 @@ internal fun Modifier.readerDesk(
                 alpha = shown(),
                 filterQuality = FilterQuality.Low,
             )
-            desk.wick?.let { drawCandleFlame(it, desk.centimeter, candleTime(), shown()) }
         }
     }
 }
 
-/** Wo die Kerzenflamme gerade auf dem Bildschirm steht (siehe [readerDesk]), sonst null. */
-internal fun PaintedDesk.flameOnScreen(width: Float, view: Float): Offset? =
-    wick?.let { Offset(it.x - view.coerceIn(0f, 1f) * width * (Desk.WIDTH - 1f), it.y - 0.8f * centimeter) }
+/** Wo die Lampe gerade über dem Bildschirm hängt (siehe [readerDesk]), sonst null. */
+internal fun PaintedDesk.lightOnScreen(width: Float, view: Float): Offset? =
+    light?.let { Offset(it.x - view.coerceIn(0f, 1f) * width * (Desk.WIDTH - 1f), it.y) }

@@ -25,8 +25,11 @@ class ReflowAnalysis(
 
 object ReflowCache {
     private const val MAGIC = 0x45424652 // "EBFR" (alter App-Name; bleibt, damit gespeicherte Analysen gültig bleiben)
-    /** 2: Wortgrenzen mit blassen Pixeln (Issue #34); ältere Analysen werden neu erstellt. */
-    private const val VERSION = 2
+    /**
+     * 2: Wortgrenzen mit blassen Pixeln (Issue #34). 3: Trennstriche, die am Buchstaben hängen
+     * (Issue #57). Ältere Analysen werden neu erstellt.
+     */
+    private const val VERSION = 3
 
     fun write(analysis: ReflowAnalysis, file: File) {
         file.parentFile?.mkdirs()

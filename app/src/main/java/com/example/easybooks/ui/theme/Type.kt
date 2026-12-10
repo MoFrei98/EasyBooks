@@ -24,6 +24,12 @@ internal val FellEnglish = FontFamily(Font(R.font.im_fell_english, FontWeight.No
 /** Kapitälchen der Fell-Typen: Knöpfe, Schilder, Filter. */
 internal val FellEnglishSc = FontFamily(Font(R.font.im_fell_english_sc, FontWeight.Normal))
 
+/** Kupferstich-Schreibschrift mit großen Schwüngen (Buchbinder, issue #58). */
+internal val PinyonScript = FontFamily(Font(R.font.pinyon_script, FontWeight.Normal))
+
+/** Schwungvolle Schreibschrift mit vielen Schnörkeln (Buchbinder, issue #58). */
+internal val GreatVibes = FontFamily(Font(R.font.great_vibes, FontWeight.Normal))
+
 /** Gut lesbare Buchschrift für kleine Texte. Eine variable Schriftdatei für alle Stärken. */
 @OptIn(ExperimentalTextApi::class)
 internal val Alegreya = FontFamily(

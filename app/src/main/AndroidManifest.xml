@@ -52,6 +52,14 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.EasyBooks" />
 
+        <activity
+            android:name=".ui.binding.BinderyActivity"
+            android:exported="false"
+            android:label="@string/bindery_title"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.EasyBooks"
+            android:windowSoftInputMode="adjustResize" />
+
         <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false" />

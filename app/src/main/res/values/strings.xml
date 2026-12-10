@@ -10,7 +10,7 @@
     <string name="page_of_estimated">Seite %1$d von ca. %2$d</string>
     <string name="book_options">Optionen</string>
     <string name="rename">Umbenennen</string>
-    <string name="edit_details">Details bearbeiten</string>
+    <string name="edit_details">Einband und Details</string>
     <string name="details_title">Buchdetails</string>
     <string name="author_firstname">Vorname des Autors</string>
     <string name="author_lastname">Nachname des Autors</string>
@@ -150,4 +150,46 @@
     <string name="error_folder_create">Der Ordner konnte nicht angelegt werden.</string>
     <string name="error_folder_rename">Der Ordner konnte nicht umbenannt werden.</string>
     <string name="error_folder_not_empty">Der Ordner ist nicht leer. Verschiebe oder lösche zuerst seinen Inhalt.</string>
+
+    <!-- Buchbinderei (issue #58) -->
+    <string name="bindery_title">Buchbinderei</string>
+    <string name="bindery_turn">Umdrehen</string>
+    <string name="bindery_front">Vorderseite</string>
+    <string name="bindery_back">Rückseite</string>
+    <string name="bindery_drawer">Einband</string>
+    <string name="bindery_drawer_open">Schublade mit dem Einband öffnen</string>
+    <string name="bindery_drawer_close">Schublade schließen</string>
+    <string name="bindery_card">Angaben</string>
+    <string name="bindery_pages">Seiten</string>
+    <string name="bindery_saved">Wird beim Verlassen gespeichert</string>
+    <string name="bindery_row_color">Leder</string>
+    <string name="bindery_row_size">Titelbild</string>
+    <string name="bindery_row_cover_font">Schrift Deckel</string>
+    <string name="bindery_row_book_font">Schrift Buch</string>
+    <string name="bindery_row_front">Prägung vorn</string>
+    <string name="bindery_row_back">Prägung hinten</string>
+    <string name="color_green">Waldgrün</string>
+    <string name="color_bordeaux">Bordeaux</string>
+    <string name="color_mahogany">Mahagoni</string>
+    <string name="color_navy">Nachtblau</string>
+    <string name="color_black">Schwarz</string>
+    <string name="color_cognac">Cognac</string>
+    <string name="size_small">Klein</string>
+    <string name="size_medium">Mittel</string>
+    <string name="size_large">Groß</string>
+    <string name="font_fell_sc">Kapitälchen</string>
+    <string name="font_alegreya">Alegreya</string>
+    <string name="font_tangerine">Schreibschrift</string>
+    <string name="font_pinyon">Kupferstich</string>
+    <string name="font_great_vibes">Schwungschrift</string>
+    <string name="font_typewriter">Schreibmaschine</string>
+    <string name="front_fillet">Goldlinie</string>
+    <string name="front_double">Doppellinie</string>
+    <string name="front_corners">Eckblüten</string>
+    <string name="front_beads">Perlband</string>
+    <string name="front_brass">Messingrahmen</string>
+    <string name="front_scrolls">Ranken</string>
+    <string name="back_lozenge">Raute</string>
+    <string name="back_blind">Blindprägung</string>
+    <string name="back_crest">Wappen</string>
 </resources>
