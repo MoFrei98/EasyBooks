@@ -208,7 +208,7 @@ internal fun PageView(
             return@PageBox
         }
 
-        FirstPageSpot(page, drawn = bitmap != null) { Sheet(
+        FirstPageSpot(page, image = bitmap) { Sheet(
             page = page,
             width = width,
             height = height,
@@ -344,7 +344,7 @@ internal fun ReflowPageView(
             ClosingFront(pageWidth, pageHeight, side, bitmap, darkPages, frontBoard)
             return@PageBox
         }
-        FirstPageSpot(index, drawn = bitmap != null) { Sheet(
+        FirstPageSpot(index, image = bitmap) { Sheet(
             page = index,
             // Der Buchdeckel ist so groß wie die Seiten und steht über; andere Bilder liegen in ihrer Größe.
             width = sheetWidth,
@@ -643,21 +643,31 @@ internal class BookLanding {
     /** Die erste Seite ist gezeichnet (nicht mehr leeres Papier). */
     var firstDrawn by mutableStateOf(false)
 
+    /** So sehen der zugeklappte Deckel und die erste Seite aus, damit das fliegende Buch gleich aussieht (issue #63). */
+    var frontImage: ImageBitmap? = null
+    var firstImage: ImageBitmap? = null
+
     /** Lage des zugeklappten Buchs ([closedFront]) bzw. der ersten Seite auf dem Bildschirm. */
     fun rect(closedFront: Boolean): Rect? = (if (closedFront) front else first)?.takeIf { it.isAttached }?.rectInRoot()
+
+    /** Bild des zugeklappten Buchs ([closedFront]) bzw. der ersten Seite; null, solange es nicht gemalt ist. */
+    fun image(closedFront: Boolean): ImageBitmap? = if (closedFront) frontImage else firstImage
 }
 
 internal val LocalBookLanding = staticCompositionLocalOf<BookLanding?> { null }
 
-/** Die erste Seite meldet, wo sie liegt (siehe [BookLanding]); [drawn] = ihr Bild ist fertig. */
+/** Die erste Seite meldet, wo sie liegt und wie sie aussieht (siehe [BookLanding]); null = noch nicht gemalt. */
 @Composable
-private fun FirstPageSpot(page: Int, drawn: Boolean, content: @Composable () -> Unit) {
+private fun FirstPageSpot(page: Int, image: ImageBitmap?, content: @Composable () -> Unit) {
     val landing = LocalBookLanding.current
     if (page != 0 || landing == null) {
         content()
         return
     }
-    LaunchedEffect(landing, drawn) { landing.firstDrawn = drawn }
+    LaunchedEffect(landing, image) {
+        landing.firstImage = image
+        landing.firstDrawn = image != null
+    }
     Box(Modifier.onGloballyPositioned { landing.first = it }) { content() }
 }
 
@@ -710,6 +720,7 @@ private fun ClosingFront(
     val drawn = front != null && (inside != null || (side == PageSide.LEFT && leftPage == null))
     LaunchedEffect(close, drawn) { if (drawn) close.ready = true }
     val landing = LocalBookLanding.current
+    LaunchedEffect(landing, front) { if (front != null) landing?.frontImage = front }
     Canvas(
         Modifier
             .size(width + overhang, height + overhang * 2)

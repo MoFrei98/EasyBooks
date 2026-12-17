@@ -11,16 +11,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** Ob und wie Easy Books nach neuen Versionen auf GitHub sucht. Voreingestellt: aus. */
+/** Ob Easy Books beim Start auf GitHub nach neuen Versionen sucht. Voreingestellt: aus. */
 enum class UpdateMode {
     /** Keine Netzwerkzugriffe. Suchen nur über "Jetzt suchen" in den Einstellungen. */
     OFF,
 
     /** Beim Start suchen und eine neue Version anbieten. */
     NOTIFY,
-
-    /** Beim Start suchen, herunterladen und installieren, sobald die App im Hintergrund ist. */
-    AUTO,
 }
 
 sealed interface UpdateState {
@@ -46,10 +43,9 @@ sealed interface UpdateState {
 /**
  * Sucht auf GitHub nach neuen Versionen von Easy Books, lädt sie und installiert sie.
  *
- * Ohne Zutun des Nutzers passiert nur etwas, wenn [UpdateMode] nicht [UpdateMode.OFF] ist; dann
- * wird einmal pro App-Start gesucht. Bei [UpdateMode.AUTO] wird die neue Version gleich geladen
- * und installiert, sobald die App in den Hintergrund geht, damit sie nicht mitten im Lesen
- * neu startet. Braucht Android dafür eine Bestätigung, fragt die App vorher im Vordergrund.
+ * Ohne Zutun des Nutzers passiert nur etwas bei [UpdateMode.NOTIFY]: Dann wird einmal pro
+ * App-Start gesucht und eine neue Version angeboten. Geladen und installiert wird erst, wenn man
+ * im Dialog "Installieren" wählt.
  */
 class UpdateManager(
     private val context: Context,
@@ -67,7 +63,6 @@ class UpdateManager(
     val installedVersion: String =
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
 
-    private var mode = UpdateMode.OFF
     private var checkedOnStart = false
     private var foreground = false
     private var job: Job? = null
@@ -77,7 +72,6 @@ class UpdateManager(
 
     /** Einmal pro App-Start, sobald die Einstellungen geladen sind. */
     fun onSettingsLoaded(mode: UpdateMode) {
-        this.mode = mode
         if (checkedOnStart) return
         checkedOnStart = true
         cleanUp()
@@ -96,16 +90,13 @@ class UpdateManager(
             }
             // Zurück aus den Systemeinstellungen: Jetzt darf Easy Books vielleicht installieren.
             (_state.value as? UpdateState.NeedsPermission)?.let { if (installer.canInstall()) install(it.release, it.apk) }
-        } else {
-            val ready = _state.value as? UpdateState.Ready
-            if (ready != null && mode == UpdateMode.AUTO && installer.canInstallSilently()) install(ready.release, ready.apk)
         }
     }
 
     /** "Installieren" im Dialog. */
     fun installNow() {
         when (val current = _state.value) {
-            is UpdateState.Available -> download(current.release, installAfterwards = true)
+            is UpdateState.Available -> download(current.release)
             is UpdateState.Ready -> install(current.release, current.apk)
             is UpdateState.NeedsPermission ->
                 if (installer.canInstall()) install(current.release, current.apk) else context.startActivity(installer.permissionIntent())
@@ -153,7 +144,6 @@ class UpdateManager(
                     _state.value = UpdateState.UpToDate
                     if (!manual) _dialogVisible.value = false
                 }
-                !manual && mode == UpdateMode.AUTO -> download(newest, installAfterwards = false)
                 else -> {
                     _state.value = UpdateState.Available(newest)
                     _dialogVisible.value = true
@@ -162,7 +152,8 @@ class UpdateManager(
         }
     }
 
-    private fun download(release: ReleaseInfo, installAfterwards: Boolean) {
+    /** Lädt [release] (wenn nicht schon geschehen) und installiert es gleich. */
+    private fun download(release: ReleaseInfo) {
         val url = release.apkUrl ?: return
         val target = apkFile(release)
         scope.launch {
@@ -176,17 +167,11 @@ class UpdateManager(
             } catch (e: Exception) {
                 Log.w(TAG, "Download fehlgeschlagen", e)
                 target.delete()
-                return@launch fail(e.message ?: "Der Download ist fehlgeschlagen.", show = installAfterwards || _dialogVisible.value)
+                return@launch fail(e.message ?: "Der Download ist fehlgeschlagen.", show = true)
             }
             _state.value = UpdateState.Ready(release, target)
-            Log.i(TAG, "${release.tag} geladen, still installierbar: ${installer.canInstallSilently()}")
-            when {
-                installAfterwards -> install(release, target)
-                // Automatisch: still im Hintergrund installieren, wenn Android das erlaubt …
-                installer.canInstallSilently() -> if (!foreground) install(release, target)
-                // … sonst einmal fragen.
-                else -> _dialogVisible.value = true
-            }
+            Log.i(TAG, "${release.tag} geladen")
+            install(release, target)
         }
     }
 

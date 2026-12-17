@@ -93,6 +93,27 @@ internal fun ShelfSign(
 }
 
 /**
+ * Messingschild zum Lesen, ohne Knopf, etwa auf der Schublade in der Buchbinderei: dieselbe
+ * Platte mit Schrauben und eingravierter Schrift wie [ShelfSign], leicht poliert.
+ */
+@Composable
+internal fun BrassLabel(text: String, modifier: Modifier = Modifier) {
+    val dark = LocalDarkTheme.current
+    Box(
+        modifier
+            .drawBehind { drawShelfSign(lit = LABEL_SHINE, flame = 1f, dark = dark) }
+            .heightIn(min = 34.dp)
+            .padding(start = 22.dp, end = 22.dp, top = 7.dp, bottom = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Engraved(text, SignType, ink = lerp(EngravingInk, EngravingInkLit, LABEL_SHINE), shine = EngravingShine.copy(alpha = 0.55f))
+    }
+}
+
+/** So blank ist ein [BrassLabel] (0 = matt wie ein Regalschild, 1 = im Kerzenschein). */
+private const val LABEL_SHINE = 0.3f
+
+/**
  * Gegossenes Bronzeschild zum Hinzufügen eines Buchs: ein liegendes Oval mit wulstigem Rand und
  * Grünspan in den Vertiefungen, darauf erhaben ein Plus und ein aufgeschlagenes Buch aus
  * poliertem Messing.

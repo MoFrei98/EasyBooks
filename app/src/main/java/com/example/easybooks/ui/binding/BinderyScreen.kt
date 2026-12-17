@@ -29,8 +29,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -59,7 +57,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -70,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -86,11 +84,12 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -98,11 +97,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,17 +123,23 @@ import com.example.easybooks.ui.reader.Leather
 import com.example.easybooks.ui.reader.rememberCoverDesign
 import com.example.easybooks.ui.theme.Bindery
 import com.example.easybooks.ui.theme.BindingFonts
+import com.example.easybooks.ui.theme.BrassLabel
+import com.example.easybooks.ui.theme.ClipEdge
+import com.example.easybooks.ui.theme.Clipboard
+import com.example.easybooks.ui.theme.ClipboardHand
+import com.example.easybooks.ui.theme.ClipboardTyped
 import com.example.easybooks.ui.theme.EasyBooksType
+import com.example.easybooks.ui.theme.ErrorInk
 import com.example.easybooks.ui.theme.LeatherTopBar
 import com.example.easybooks.ui.theme.LocalDarkTheme
 import com.example.easybooks.ui.theme.Palette
+import com.example.easybooks.ui.theme.PenInk
 import com.example.easybooks.ui.theme.Textures
-import com.example.easybooks.ui.theme.brassCorners
-import com.example.easybooks.ui.theme.doubleFrame
-import com.example.easybooks.ui.theme.inBookFont
+import com.example.easybooks.ui.theme.TypeInk
 import com.example.easybooks.ui.theme.parchmentBackground
 import com.example.easybooks.ui.theme.woodBackground
 import java.io.File
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -145,14 +150,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Titel, Autor und Jahr, wie sie auf der Karteikarte stehen. */
+/** Titel, Autor und Jahr, wie sie auf dem Klemmbrett stehen. */
 internal data class BookDetails(val title: String, val firstName: String?, val lastName: String?, val year: Int?)
 
 /**
- * Werktisch des Buchbinders: oben groß das Buch zum Umdrehen, darunter die Karteikarte mit den
- * Angaben, unten die Schublade mit dem Einband, die beim Herausziehen die Karte verdeckt. Alles
- * wirkt sofort auf das Buch; gespeichert wird, sobald man die Buchbinderei verlässt ([onSave]
- * bekommt nur, was sich geändert hat).
+ * Werktisch des Buchbinders, gesehen von dem Platz davor (#62): oben lehnt das Klemmbrett mit den
+ * Angaben an der Wand, davor steht das Buch zum Umdrehen auf der Platte, unten ist die Schublade
+ * mit dem Einband. Zieht man sie heraus, fährt die Kamera mit nach unten, bis nur noch Buch und
+ * Schublade im Bild sind. Alles wirkt sofort auf das Buch; gespeichert wird, sobald man die
+ * Buchbinderei verlässt ([onSave] bekommt nur, was sich geändert hat).
  */
 @Composable
 internal fun BinderyScreen(
@@ -180,35 +186,59 @@ internal fun BinderyScreen(
             },
         ) { padding ->
             val bench = Bench.of(screenWidth, screenHeight, padding.calculateTopPadding(), navigation)
-            BinderyBackdrop(bench)
-            if (book != null) Workbench(book, coverFile, bench, onSave)
+            if (book != null) {
+                Workbench(book, coverFile, bench, onSave)
+            } else {
+                Box(Modifier.fillMaxWidth().height(bench.drawerTop)) { BinderyBackdrop(bench) }
+            }
         }
     }
 }
 
 /**
- * Wo was auf dem Werktisch liegt: das Buch so groß wie möglich oben in der Mitte, darunter Platz
- * für die Karte, ganz unten die Schublade.
+ * Wo was auf dem Werktisch liegt: oben das Klemmbrett, darunter das Buch so groß wie möglich, unten
+ * die Schublade. Offen fährt die Kamera um [pan] nach unten.
  */
-private data class Bench(val width: Dp, val height: Dp, val bookTop: Dp, val bookWidth: Dp, val bookHeight: Dp, val navigation: Dp) {
+private data class Bench(
+    val width: Dp,
+    val top: Dp,
+    val clipTop: Dp,
+    val clipWidth: Dp,
+    val bookTop: Dp,
+    val bookWidth: Dp,
+    val bookHeight: Dp,
+    val drawerTop: Dp,
+) {
+    val clipBottom: Dp get() = clipTop + CLIP_HEIGHT
     val bookLeft: Dp get() = (width - bookWidth) / 2
     val bookBottom: Dp get() = bookTop + bookHeight
-    val cardTop: Dp get() = bookBottom + CARD_GAP
 
-    /** Höchstens so tief geht die offene Schublade auf, damit das Buch zu sehen bleibt. */
-    val drawerInside: Dp get() = (height - navigation - DrawerFront - bookBottom - 10.dp).coerceAtLeast(height * 0.3f)
+    /** So weit fährt die Kamera nach unten, wenn die Schublade offen ist: bis das Buch oben ankommt. */
+    val pan: Dp get() = (bookTop - top - 10.dp).coerceAtLeast(0.dp)
 
     companion object {
-        private val CARD_GAP = 18.dp
+        /** Höhe des Klemmbretts (quer gelegt). */
+        val CLIP_HEIGHT = 210.dp
 
-        /** So viel Platz braucht die Karte mit den Angaben mindestens. */
-        private val CARD_HEIGHT = 250.dp
+        /** Abstand des Buchs von der Schublade; dort liegt noch die Schneidematte. */
+        private val BOOK_GAP = 40.dp
 
         fun of(width: Dp, height: Dp, top: Dp, navigation: Dp): Bench {
-            val bookTop = top + 16.dp
-            val room = height - navigation - DrawerFront - 14.dp - CARD_HEIGHT - CARD_GAP - bookTop
-            val bookHeight = minOf(width * 0.7f / BOARD_RATIO, room).coerceAtLeast(220.dp)
-            return Bench(width, height, bookTop, bookHeight * BOARD_RATIO, bookHeight, navigation)
+            val clipTop = top + 10.dp
+            val drawerTop = height - navigation - DrawerFront
+            val bookBottom = drawerTop - BOOK_GAP
+            val room = bookBottom - (clipTop + CLIP_HEIGHT + 16.dp)
+            val bookHeight = minOf(width * 0.68f / BOARD_RATIO, room).coerceAtLeast(180.dp)
+            return Bench(
+                width = width,
+                top = top,
+                clipTop = clipTop,
+                clipWidth = minOf(width - 20.dp, 520.dp),
+                bookTop = bookBottom - bookHeight,
+                bookWidth = bookHeight * BOARD_RATIO,
+                bookHeight = bookHeight,
+                drawerTop = drawerTop,
+            )
         }
     }
 }
@@ -257,6 +287,7 @@ private fun BinderyBackdrop(bench: Bench) {
     )
 }
 
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Workbench(book: Book, coverFile: File?, bench: Bench, onSave: (Binding?, BookDetails?) -> Unit) {
@@ -298,37 +329,25 @@ private fun Workbench(book: Book, coverFile: File?, bench: Bench, onSave: (Bindi
     val drawer = remember { DrawerState() }
     val scope = rememberCoroutineScope()
     BackHandler(enabled = drawer.value > 0f) { drawer.settle(scope, 0f) }
+    // Mit offener Tastatur (am Klemmbrett) bleibt die Schublade zu.
     val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(imeVisible) { if (imeVisible && drawer.value > 0f) drawer.settle(scope, 0f) }
+
+    // Zieht man die Schublade heraus, fährt die Kamera mit nach unten, bis das Buch oben am Rand steht.
+    val pan = with(LocalDensity.current) { bench.pan.toPx() }
 
     Box(Modifier.fillMaxSize()) {
-        Column(
+        // Klemmbrett und Buch auf dem Werktisch fahren mit der Kamera. Schiebt man den Tisch nach
+        // oben, kommt die Schublade heraus.
+        Box(
             Modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(top = bench.bookTop, bottom = DrawerFront + 24.dp),
+                .fillMaxWidth()
+                .height(bench.drawerTop)
+                .drawerDrag(drawer, pan)
+                .graphicsLayer { translationY = -drawer.value * pan },
         ) {
-            Box(Modifier.fillMaxWidth().height(bench.bookHeight)) {
-                BookOnBench(
-                    design = design,
-                    picture = picture,
-                    pageCount = book.pageCount,
-                    back = back,
-                    onBackChange = { back = it },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .size(bench.bookWidth, bench.bookHeight),
-                )
-                // Rechts neben dem Buch, auf dem Tisch
-                TurnButton(
-                    onClick = { back = !back },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .offset(x = bench.bookLeft + bench.bookWidth + (bench.bookLeft - TurnButtonSize) / 2),
-                )
-            }
-            Spacer(Modifier.height(bench.cardTop - bench.bookBottom))
-            IndexCard(
+            BinderyBackdrop(bench)
+            OrderSlip(
                 book = book,
                 title = title,
                 onTitle = { title = it },
@@ -339,21 +358,41 @@ private fun Workbench(book: Book, coverFile: File?, bench: Bench, onSave: (Bindi
                 year = year,
                 onYear = { input -> year = input.filter { it.isDigit() }.take(4) },
                 yearValid = yearValid,
-                bookFont = binding.bookFont,
-                modifier = Modifier.padding(horizontal = 14.dp),
+                modifier = Modifier
+                    .offset(x = (bench.width - bench.clipWidth) / 2, y = bench.clipTop)
+                    .size(bench.clipWidth, Bench.CLIP_HEIGHT),
+            )
+            BookOnBench(
+                design = design,
+                picture = picture,
+                pageCount = book.pageCount,
+                back = back,
+                onBackChange = { back = it },
+                modifier = Modifier
+                    .offset(x = bench.bookLeft, y = bench.bookTop)
+                    .size(bench.bookWidth, bench.bookHeight),
+            )
+            // Rechts neben dem Buch auf dem Tisch
+            TurnButton(
+                onClick = { back = !back },
+                modifier = Modifier.offset(
+                    x = bench.bookLeft + bench.bookWidth + (bench.bookLeft - TurnButtonSize) / 2,
+                    y = bench.bookBottom - TurnButtonSize,
+                ),
             )
         }
-        // Mit offener Tastatur bleibt die Schublade zu und verschwindet, damit die Karte Platz hat.
-        if (!imeVisible) {
-            // Offen reicht die Schublade bis knapp unter das Buch, damit man es beim Wählen sieht.
-            Drawer(
-                state = drawer,
-                maxInside = bench.drawerInside,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                BindingChoices(design, picture, onChange = { binding = it }, onShowBack = { back = it })
-            }
+        // Innenraum der Schublade: steckt unter dem Tisch und kommt zum Vorschein, wenn die
+        // Kamera nach unten fährt. Er liegt über der Szene, damit man in ihm wischen und tippen kann.
+        DrawerInside(
+            shown = { (pan * drawer.value).roundToInt() },
+            modifier = Modifier
+                .offset(y = bench.drawerTop - bench.pan)
+                .fillMaxWidth()
+                .height(bench.pan),
+        ) {
+            BindingChoices(design, picture, onChange = { binding = it }, onShowBack = { back = it })
         }
+        DrawerFrontBoard(drawer, pan, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -595,6 +634,7 @@ private class BookPainter {
     }
 }
 
+
 /** Größe des Knopfs zum Umdrehen. */
 private val TurnButtonSize = 46.dp
 
@@ -631,10 +671,14 @@ private fun TurnButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-// ------------------------------------------------------------------ Karteikarte
+// ------------------------------------------------------------------ Klemmbrett
 
+/**
+ * Klemmbrett mit dem Auftragszettel (#62), quer gelegt, damit es über das Buch passt: Vorgedrucktes
+ * in Schreibmaschinenschrift, eingetragen wird von Hand. Es lehnt hinten an der Wand.
+ */
 @Composable
-private fun IndexCard(
+private fun OrderSlip(
     book: Book,
     title: String,
     onTitle: (String) -> Unit,
@@ -645,109 +689,101 @@ private fun IndexCard(
     year: String,
     onYear: (String) -> Unit,
     yearValid: Boolean,
-    bookFont: BindingFont,
     modifier: Modifier = Modifier,
 ) {
-    val dark = LocalDarkTheme.current
-    val line = if (dark) Palette.Brass else Palette.Saddle
-    Column(
-        modifier
-            .fillMaxWidth()
-            .shadow(8.dp, RoundedCornerShape(1.dp), clip = false)
-            .brassCorners(12.dp, overhang = 2.dp)
-            .parchmentBackground(dark)
-            .doubleFrame(line, outer = 3.dp, inner = 6.dp)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    val typed = ClipboardTyped
+    val hand = ClipboardHand
+    // Auftragsnummer, damit der Zettel echt aussieht; sie bleibt für ein Buch immer gleich.
+    val order = remember(book.uuid) { "%04d".format(Locale.ROOT, (book.uuid.hashCode() and 0x7FFFFFFF) % 10000) }
+    Clipboard(modifier, clip = ClipEdge.START, fill = true) {
         Text(
-            stringResource(R.string.bindery_card),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
+            stringResource(R.string.bindery_order, order).uppercase(),
+            style = typed.copy(fontSize = 11.sp, letterSpacing = 1.6.sp),
+            maxLines = 1,
         )
-        LedgerField(
+        ClipField(
             label = stringResource(R.string.title_label),
             value = title,
             onValueChange = onTitle,
+            typed = typed,
+            hand = hand,
+            lines = 2,
             isError = title.isBlank(),
-            maxLines = 2,
-            // Der Titel steht schon in der Schrift, die das Buch in der App bekommt.
-            textStyle = MaterialTheme.typography.titleSmall.inBookFont(bookFont),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            LedgerField(stringResource(R.string.author_firstname), firstName, onFirstName, modifier = Modifier.weight(1f))
-            LedgerField(stringResource(R.string.author_lastname), lastName, onLastName, modifier = Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            ClipField(stringResource(R.string.author_firstname), firstName, onFirstName, typed, hand, Modifier.weight(1f))
+            ClipField(stringResource(R.string.author_lastname), lastName, onLastName, typed, hand, Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            LedgerField(
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            ClipField(
                 label = stringResource(R.string.publish_year),
                 value = year,
                 onValueChange = onYear,
+                typed = typed,
+                hand = hand,
+                modifier = Modifier.weight(1f),
                 isError = !yearValid,
                 keyboardType = KeyboardType.Number,
-                modifier = Modifier.weight(1f),
             )
-            // Nur zur Info, nicht bearbeitbar.
+            // Die Seitenzahl steht fest, sie ist vorgedruckt.
             Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.bindery_pages),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(stringResource(R.string.bindery_pages).uppercase(), style = typed, maxLines = 1)
                 Text(
                     if (book.pageCount > 0) book.pageCount.toString() else "–",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
+                    style = typed.copy(fontSize = 14.sp),
+                    modifier = Modifier.padding(top = 5.dp),
                 )
             }
         }
         Text(
             stringResource(R.string.details_location, book.pdfLocation ?: book.fileName ?: "–"),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            style = typed.copy(fontSize = 9.sp, letterSpacing = 0.sp),
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis,
         )
     }
 }
 
-/** Eingabe wie auf einer Karteikarte: kleine Beschriftung, darunter Tinte auf einer Linie. */
+/** Eintrag auf dem Zettel: vorgedruckte Beschriftung, darunter von Hand auf einer Linie. */
 @Composable
-private fun LedgerField(
+private fun ClipField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
+    typed: TextStyle,
+    hand: TextStyle,
     modifier: Modifier = Modifier,
+    lines: Int = 1,
     isError: Boolean = false,
-    maxLines: Int = 1,
     keyboardType: KeyboardType = KeyboardType.Text,
-    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
 ) {
-    val ink = MaterialTheme.colorScheme.onSurface
-    val rule = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+    val rule = if (isError) ErrorInk else Color(0xFF7F8FB0)
     Column(modifier) {
         Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isError) rule else MaterialTheme.colorScheme.onSurfaceVariant,
+            label.uppercase(),
+            style = typed,
+            color = if (isError) ErrorInk else TypeInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            singleLine = maxLines == 1,
-            maxLines = maxLines,
-            textStyle = textStyle.copy(color = ink),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            singleLine = lines == 1,
+            minLines = lines,
+            maxLines = lines,
+            textStyle = hand,
+            cursorBrush = SolidColor(PenInk),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, capitalization = KeyboardCapitalization.Sentences),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 2.dp)
                 .drawBehind {
-                    val y = size.height + 2.dp.toPx()
-                    drawLine(rule, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                    // Linien wie auf einem Vordruck, eine pro Zeile
+                    val step = hand.lineHeight.toPx()
+                    for (i in 1..lines) {
+                        val y = i * step - 3.dp.toPx()
+                        drawLine(rule, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                    }
                 }
                 .semantics { contentDescription = label },
         )
@@ -782,61 +818,61 @@ private val DrawerFront = 62.dp
 private const val DRAWER_FLING = 600f
 
 /**
- * Schublade unter dem Werktisch: Vorn das Brett mit dem Messinggriff, das immer zu sehen ist.
- * Hochziehen oder Tippen öffnet sie; darin liegen die Möglichkeiten für den Einband.
+ * Den Tisch nach oben schieben öffnet die Schublade, nach unten schließt sie; [range] Pixel sind
+ * der ganze Weg. Ein kräftiger Schwung entscheidet, sonst die nähere Lage.
  */
 @Composable
-private fun Drawer(state: DrawerState, maxInside: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun Modifier.drawerDrag(state: DrawerState, range: Float): Modifier {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val drag = rememberDraggableState { delta -> if (range > 0f) state.drag(-delta / range) }
+    return draggable(
+        state = drag,
+        orientation = Orientation.Vertical,
+        onDragStopped = { velocity ->
+            val fling = velocity / density.density
+            val target = when {
+                fling < -DRAWER_FLING -> 1f
+                fling > DRAWER_FLING -> 0f
+                else -> if (state.value >= 0.5f) 1f else 0f
+            }
+            state.settle(scope, target)
+        },
+    )
+}
+
+/**
+ * Vorderbrett der Schublade mit Messingschild und Messinggriff, unten in der Zarge des Tischs.
+ * Tippen oder den Tisch nach oben schieben öffnet die Schublade; die Kamera fährt mit, deshalb
+ * bleibt das Brett dabei unten im Bild. [range]: so weit (Pixel) schiebt man für den ganzen Weg.
+ */
+@Composable
+private fun DrawerFrontBoard(state: DrawerState, range: Float, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val dark = LocalDarkTheme.current
-    val density = LocalDensity.current
-    var inside by remember { mutableIntStateOf(0) }
-    val drag = rememberDraggableState { delta -> if (inside > 0) state.drag(-delta / inside) }
     val toggleLabel = stringResource(if (state.value > 0.5f) R.string.bindery_drawer_close else R.string.bindery_drawer_open)
-    Column(
+    Box(
         modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            // Was von der Schublade noch unter dem Tisch steckt, bleibt unsichtbar; der Schatten
-            // über dem Vorderbrett darf aber stehen bleiben.
-            .drawWithContent {
-                clipRect(top = -size.height, bottom = size.height) { this@drawWithContent.drawContent() }
-            }
-            .offset { IntOffset(0, ((1f - state.value) * inside).roundToInt()) },
+            .woodBackground(dark)
+            .navigationBarsPadding(),
     ) {
-        // Vorderbrett mit Griff
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(DrawerFront)
-                .shadow(12.dp, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp), clip = false)
-                .woodBackground(dark)
                 .drawBehind { drawDrawerFront(dark) }
-                .draggable(
-                    state = drag,
-                    orientation = Orientation.Vertical,
-                    onDragStopped = { velocity ->
-                        val fling = velocity / density.density
-                        val target = when {
-                            fling < -DRAWER_FLING -> 1f
-                            fling > DRAWER_FLING -> 0f
-                            else -> if (state.value >= 0.5f) 1f else 0f
-                        }
-                        state.settle(scope, target)
-                    },
-                )
+                .drawerDrag(state, range)
                 .clickable(role = Role.Button, onClickLabel = toggleLabel) {
                     state.settle(scope, if (state.value > 0.5f) 0f else 1f)
                 }
                 .semantics { contentDescription = toggleLabel },
         ) {
-            Text(
+            BrassLabel(
                 stringResource(R.string.bindery_drawer),
-                style = EasyBooksType.plaqueSmall,
-                color = Palette.BrassLight,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 20.dp),
+                    .padding(start = 14.dp),
             )
             Icon(
                 if (state.value > 0.5f) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
@@ -847,28 +883,97 @@ private fun Drawer(state: DrawerState, maxInside: Dp, modifier: Modifier = Modif
                     .padding(end = 18.dp),
             )
         }
-        // Innenraum: dunkles Holz, Fächer mit den Möglichkeiten
+    }
+}
+
+/**
+ * Innenraum der Schublade, mit grünem Filz ausgeschlagen. Er liegt fest über dem Vorderbrett;
+ * zu sehen ist nur der Teil, der schon unter dem Tisch hervorgekommen ist ([shown] Pixel).
+ */
+@Composable
+private fun DrawerInside(shown: () -> Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val dark = LocalDarkTheme.current
+    Box(modifier) {
         Box(
             Modifier
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .heightIn(max = maxInside)
-                .onSizeChanged { inside = it.height }
-                .background(if (dark) Color(0xFF1A0F09) else Color(0xFF3A2114))
-                .drawBehind {
-                    // Schatten unter dem Vorderbrett
+                // Zugeschnitten auf den herausgezogenen Teil (Größe aus dem layout darunter)
+                .clipToBounds()
+                .drawWithContent {
+                    drawContent()
+                    // Der Tisch wirft seinen Schatten in die Schublade.
                     drawRect(
-                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent), endY = 18.dp.toPx()),
+                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent), endY = 26.dp.toPx()),
+                        size = Size(size.width, 26.dp.toPx()),
                     )
+                }
+                .layout { measurable, constraints ->
+                    // Volle Höhe messen, aber nur den herausgezogenen Teil zeigen und anfassbar machen.
+                    val full = constraints.maxHeight
+                    val visible = shown().coerceIn(0, full)
+                    val placeable = measurable.measure(constraints.copy(minHeight = full, maxHeight = full))
+                    layout(constraints.maxWidth, visible) { placeable.place(0, visible - full) }
                 },
         ) {
-            Column(
+            Box(
                 Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) { content() }
+                    .fillMaxSize()
+                    .background(if (dark) Color(0xFF15231B) else Color(0xFF253D30))
+                    .drawBehind { drawDrawerInside(dark) },
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) { content() }
+            }
         }
     }
+}
+
+/** Filz, Seitenwände und die Innenseite des Vorderbretts der offenen Schublade. */
+private fun DrawScope.drawDrawerInside(dark: Boolean) {
+    val w = size.width
+    val h = size.height
+    drawRect(Textures.grainBrush, alpha = 0.6f)
+    // Seitenwände: vorn breiter, nach hinten schmaler
+    val near = 12.dp.toPx()
+    val far = 8.dp.toPx()
+    val wall = if (dark) Palette.Wood else Palette.WoodLight
+    for (left in listOf(true, false)) {
+        val path = androidx.compose.ui.graphics.Path().apply {
+            if (left) {
+                moveTo(0f, 0f); lineTo(far, 0f); lineTo(near, h); lineTo(0f, h)
+            } else {
+                moveTo(w, 0f); lineTo(w - far, 0f); lineTo(w - near, h); lineTo(w, h)
+            }
+            close()
+        }
+        drawPath(path, wall)
+        // Schatten der Wand auf dem Filz
+        val x = if (left) near else w - near - 10.dp.toPx()
+        drawRect(
+            Brush.horizontalGradient(
+                if (left) listOf(Color.Black.copy(alpha = 0.4f), Color.Transparent) else listOf(Color.Transparent, Color.Black.copy(alpha = 0.4f)),
+                startX = x,
+                endX = x + 10.dp.toPx(),
+            ),
+            topLeft = Offset(x, 0f),
+            size = Size(10.dp.toPx(), h),
+        )
+    }
+    // Innenseite des Vorderbretts, vorn am Rand
+    val board = 10.dp.toPx()
+    drawRect(wall, topLeft = Offset(0f, h - board), size = Size(w, board))
+    drawRect(Color.White.copy(alpha = 0.12f), topLeft = Offset(0f, h - board), size = Size(w, 1.dp.toPx()))
+    drawRect(
+        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f)), startY = h - board - 12.dp.toPx(), endY = h - board),
+        topLeft = Offset(0f, h - board - 12.dp.toPx()),
+        size = Size(w, 12.dp.toPx()),
+    )
 }
 
 /** Kanten und Messinggriff des Vorderbretts. */

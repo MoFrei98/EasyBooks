@@ -11,8 +11,13 @@ data class ReleaseInfo(
     val apkUrl: String?,
     val apkName: String?,
     val apkSize: Long,
+    /** Wann das Release veröffentlicht wurde (ISO 8601, wie GitHub es liefert), sonst leer. */
+    val published: String = "",
 ) {
     val version: AppVersion? get() = AppVersion.parse(tag)
+
+    /** Die Neuheiten als Stichpunkte (siehe [ReleaseNotes]). */
+    val highlights: List<String> get() = ReleaseNotes.highlights(notes)
 }
 
 object ReleaseSelector {

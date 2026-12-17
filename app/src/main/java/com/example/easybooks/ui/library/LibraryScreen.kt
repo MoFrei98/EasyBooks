@@ -917,19 +917,19 @@ private fun BookCard(
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.edit_details)) },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_book_pencil), contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onEditDetails()
+                        },
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.move_to_folder)) },
                         leadingIcon = { Icon(painterResource(R.drawable.ic_folder), contentDescription = null) },
                         onClick = {
                             menuOpen = false
                             onMove()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.edit_details)) },
-                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onEditDetails()
                         },
                     )
                     DropdownMenuItem(

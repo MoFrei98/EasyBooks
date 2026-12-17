@@ -31,14 +31,6 @@ class ApkInstaller(private val context: Context) {
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /** Ob ein Update ohne Rückfrage installiert werden kann (Android 12+, Easy Books als Quelle). */
-    fun canInstallSilently(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !canInstall()) return false
-        val source = runCatching { packageManager.getInstallSourceInfo(context.packageName) }.getOrNull() ?: return false
-        val owner = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) source.updateOwnerPackageName else null
-        return source.installingPackageName == context.packageName && (owner == null || owner == context.packageName)
-    }
-
     /**
      * Prüft, ob [apk] wirklich ein neueres Easy Books mit demselben Signaturschlüssel ist.
      * Android würde eine fremde APK zwar auch ablehnen, so gibt es aber eine klare Meldung.

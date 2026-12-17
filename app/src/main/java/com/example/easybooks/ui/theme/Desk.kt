@@ -273,6 +273,8 @@ private fun Canvas.objects(w: Float, place: BookPlace, c: Float, seed: Int) {
     val bottom = place.bottom.toFloat()
     fun gap() = (1f + 3f * random.nextFloat()) * c * TILT
     fun between(a: Float, b: Float) = a + (b - a) * random.nextFloat()
+    // Schräg hingelegt, mal nach links, mal nach rechts gedreht
+    fun slant(a: Float, b: Float) = between(a, b) * if (random.nextBoolean()) 1f else -1f
 
     val inkLeft = random.nextBoolean()
     // Die übrigen Plätze als (hinten?, links?)
@@ -300,12 +302,12 @@ private fun Canvas.objects(w: Float, place: BookPlace, c: Float, seed: Int) {
                 quill(x, if (back) top - gap() else bottom + gap(), c, angle)
             }
             Thing.SPECTACLES -> {
-                val turn = between(-16f, 12f)
-                val height = SPECTACLES_DEPTH * c
-                spectacles(x, if (back) top - gap() - height else bottom + gap(), c, turn)
+                val turn = slant(14f, 34f)
+                val depth = spectaclesDepth(c, turn)
+                spectacles(x, if (back) top - gap() - depth else bottom + gap(), c, turn)
             }
             Thing.LETTER -> {
-                val turn = between(-14f, 14f)
+                val turn = slant(12f, 30f)
                 val depth = letterDepth(c, turn)
                 letter(x, if (back) top - gap() - depth else bottom + gap(), c, turn)
             }
@@ -524,8 +526,15 @@ private fun vaneShape(s: Float): Float = sin(PI.toFloat() * s.coerceIn(0f, 1f).p
 
 // ------------------------------------------------------------------ Brille und Brief
 
-/** Wie weit die Brille in die Tiefe reicht (Zentimeter auf dem Bildschirm, mit Bügeln). */
-private const val SPECTACLES_DEPTH = 4.6f
+/** Halbe Breite und halbe Tiefe der Brille mit Scharnieren, Bügeln und Schatten in Zentimetern. */
+private const val SPECTACLES_HW = 5.6f
+private const val SPECTACLES_HH = 2.4f
+
+/** Wie weit die um [turn] Grad gedrehte Brille auf dem Bildschirm in die Tiefe reicht (Pixel). */
+private fun spectaclesDepth(c: Float, turn: Float): Float {
+    val rad = turn * PI.toFloat() / 180f
+    return 2f * (SPECTACLES_HW * abs(sin(rad)) + SPECTACLES_HH * cos(rad)) * c
+}
 
 /**
  * Zusammengeklappte Lesebrille mit runden Gläsern und Messingfassung, um [turn] Grad gedreht.
@@ -536,7 +545,7 @@ private fun Canvas.spectacles(cx: Float, top: Float, c: Float, turn: Float) {
     val lensTilt = 0.8f
     val ry = r * lensTilt
     val spread = 3.15f * c
-    val cy = top + ry + 0.3f * c
+    val cy = top + spectaclesDepth(c, turn) / 2f
     save()
     rotate(turn, cx, cy)
     // Schatten der Fassung fallen nach vorn auf den Tisch.
