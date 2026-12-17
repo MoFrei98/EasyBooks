@@ -68,10 +68,46 @@ class UpdateSelectionTest {
 
 class ReleaseNotesTest {
     @Test
-    fun removesMarkdown() {
-        val notes = com.example.easybooks.ui.settings.plainNotes(
-            "**Install:** see [Install on Android](https://example.invalid).\r\n\r\n> **Coming from 1.5?** Uninstall first.\n\n- Fixed `H`"
+    fun takesTheNewHeadings() {
+        val notes = """
+            **Install:** on your phone, download `EasyBooks-1.10.apk`. Step-by-step: [Install on Android](https://example.invalid).
+
+            > **Coming from 1.9?** 1.10 installs over it.
+            > - not a feature
+
+            **New: every book has its own binding**
+            - Each book is bound in leather.
+
+            **New: a lamp above the desk** (*Altes Buch*)
+            - A lamp above the reading desk replaces the candle.
+
+            **Changed**
+            - Fixed: words no longer keep a stray hyphen.
+        """.trimIndent().replace("\n", "\r\n")
+        assertEquals(
+            listOf("Every book has its own binding", "A lamp above the desk (Altes Buch)"),
+            ReleaseNotes.highlights(notes),
         )
-        assertEquals("Install: see Install on Android.\n\nComing from 1.5? Uninstall first.\n\n• Fixed H", notes)
+    }
+
+    @Test
+    fun otherwiseTakesTheFirstSentenceOfEachBullet() {
+        val notes = """
+            > **Coming from 1.5?** Uninstall first.
+
+            **New:**
+            - **Folders** as shelves. They move the file too.
+            - Search across [all folders](https://example.invalid)!
+            * ${"x".repeat(120)}
+        """.trimIndent()
+        val items = ReleaseNotes.highlights(notes)
+        assertEquals(listOf("Folders as shelves", "Search across all folders"), items.take(2))
+        assertEquals(90, items[2].length)
+        assertTrue(items[2].endsWith("…"))
+    }
+
+    @Test
+    fun emptyNotesHaveNoHighlights() {
+        assertEquals(emptyList<String>(), ReleaseNotes.highlights(""))
     }
 }

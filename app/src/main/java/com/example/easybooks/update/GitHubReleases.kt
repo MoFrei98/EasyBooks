@@ -91,6 +91,7 @@ class GitHubReleases(private val repository: String = REPOSITORY) {
                     apkUrl = apk?.optString("browser_download_url")?.takeIf { it.isNotBlank() },
                     apkName = apk?.optString("name"),
                     apkSize = apk?.optLong("size") ?: 0L,
+                    published = release.optString("published_at"),
                 )
             }
         }

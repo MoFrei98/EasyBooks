@@ -135,7 +135,7 @@ fun ReaderScreen(
     bookId: String,
     settings: AppSettings,
     onBack: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenBindery: () -> Unit,
     onToggleDark: () -> Unit,
 ) {
     val vm: ReaderViewModel = viewModel(factory = ReaderViewModel.factory(bookId))
@@ -167,7 +167,7 @@ fun ReaderScreen(
                 // Deckel, Prägung und Titelschrift wie beim Buchbinder gewählt (issue #58).
                 LocalCoverDesign provides rememberCoverDesign(s.binding, s.title, s.author),
             ) {
-                Reader(vm, s, settings, onBack, onOpenSettings, onToggleDark)
+                Reader(vm, s, settings, onBack, onOpenBindery, onToggleDark)
             }
         }
     }
@@ -179,14 +179,16 @@ private fun Reader(
     ready: ReaderState.Ready,
     settings: AppSettings,
     onBack: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenBindery: () -> Unit,
     onToggleDark: () -> Unit,
 ) {
+    // Die Einstellungen gibt es nur in der Bibliothek, beim Lesen stören sie nicht.
     val actions: @Composable RowScope.() -> Unit = {
-        ThemeToggleButton(onToggle = onToggleDark, sound = settings.pageTurnSound)
-        IconButton(onClick = onOpenSettings) {
-            Icon(painterResource(R.drawable.ic_quill_paper), contentDescription = stringResource(R.string.settings))
+        // Zum Buchbinder: Einband und Angaben dieses Buchs ändern
+        IconButton(onClick = onOpenBindery) {
+            Icon(painterResource(R.drawable.ic_book_pencil), contentDescription = stringResource(R.string.edit_details))
         }
+        ThemeToggleButton(onToggle = onToggleDark, sound = settings.pageTurnSound)
     }
     if (settings.pageSize == ZoomMode.CLOSE) {
         ReflowReader(vm, ready, settings, onBack, actions)
@@ -460,7 +462,11 @@ private fun PagedReader(
                 opening -> BookFlight.Landing.BOARD
                 else -> BookFlight.Landing.PAGE
             }
-            flight.landAt(kind) { landing.rect(closedFront = opening) }
+            flight.landAt(
+                kind,
+                rect = { landing.rect(closedFront = opening) },
+                image = { landing.image(closedFront = opening) },
+            )
         }
         withTimeoutOrNull(OPEN_WAIT_MS) {
             snapshotFlow {
@@ -584,7 +590,8 @@ private fun PagedReader(
             // Das zugeklappte Buch fliegt zurück an seinen Platz im Regal (siehe [BookFlight]).
             val from = landing.rect(closedFront = !closed)
             val kind = if (coverFirst) BookFlight.Landing.COVER else BookFlight.Landing.BOARD
-            if (from != null && bookId != null && !reducedMotion && flight?.flyBack(bookId, from, kind, darkTheme) == true) {
+            val image = landing.image(closedFront = !closed)
+            if (from != null && bookId != null && !reducedMotion && flight?.flyBack(bookId, from, kind, darkTheme, image) == true) {
                 flownAway = true
             } else {
                 closing.animateTo(1f, tween(END_CLOSE_MS, easing = FastOutSlowInEasing))

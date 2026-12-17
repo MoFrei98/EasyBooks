@@ -86,7 +86,8 @@ class SettingsRepository(private val context: Context) {
                 libraryLabel = prefs[libraryLabelKey],
                 sort = enumOrDefault(prefs[sortKey], LibrarySort.RECENT),
                 filter = enumOrDefault(prefs[filterKey], BookFilter.ALL),
-                updates = enumOrDefault(prefs[updatesKey], UpdateMode.OFF),
+                // "Automatisch" gibt es seit 1.11 nicht mehr: Wer es gewählt hatte, bekommt Updates gemeldet.
+                updates = prefs[updatesKey].let { if (it == "AUTO") UpdateMode.NOTIFY else enumOrDefault(it, UpdateMode.OFF) },
             )
         }
         .distinctUntilChanged()

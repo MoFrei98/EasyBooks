@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -34,9 +33,9 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -84,6 +83,16 @@ internal class BookFlight {
     /** Wo der Reader das Buch hinlegt; null, solange er es noch nicht weiß. */
     private var desk: () -> Rect? = { null }
 
+    /**
+     * So zeigt der Reader das Buch auf dem Tisch; null, solange es nicht gemalt ist. Der Deckel aus
+     * dem Regal ist klein gemalt und sieht vergrößert anders aus, deshalb geht er im Flug in dieses
+     * Bild über (issue #63).
+     */
+    private var deskImage: () -> ImageBitmap? = { null }
+
+    /** Anteil des Bilds vom Tisch am fliegenden Buch (0 = Deckel aus dem Regal). */
+    private var deskMix by mutableFloatStateOf(0f)
+
     /** Letzter Platz im Regal und Cover des zuletzt geöffneten Buchs, für den Rückflug. */
     private var lastBook: String? = null
     private var lastCover: ImageBitmap? = null
@@ -129,14 +138,16 @@ internal class BookFlight {
         lastCover = image
         lastShelf = from
         desk = { null }
+        deskImage = { null }
         landing = Landing.COVER
         return true
     }
 
-    /** Der Reader legt das ankommende Buch an [rect] (live abgefragt) als [kind] hin. */
-    fun landAt(kind: Landing, rect: () -> Rect?) {
+    /** Der Reader legt das ankommende Buch an [rect] (live abgefragt) als [kind] hin; dort sieht es aus wie [image]. */
+    fun landAt(kind: Landing, rect: () -> Rect?, image: () -> ImageBitmap? = { null }) {
         landing = kind
         desk = rect
+        deskImage = image
     }
 
     /** Der Reader zeigt das Buch jetzt selbst: Das fliegende blendet aus. */
@@ -145,14 +156,15 @@ internal class BookFlight {
     }
 
     /**
-     * Das zugeklappte Buch [id] fliegt von [from] (als [kind]) zurück in sein Regal. Ohne Cover
-     * (das Buch kam nicht aus dem Regal) fliegt nichts (false).
+     * Das zugeklappte Buch [id] fliegt von [from] (als [kind], dort aussehend wie [image]) zurück in
+     * sein Regal. Ohne Cover (das Buch kam nicht aus dem Regal) fliegt nichts (false).
      */
-    fun flyBack(id: String, from: Rect, kind: Landing, dark: Boolean): Boolean {
-        val image = spots[id]?.cover ?: lastCover?.takeIf { lastBook == id } ?: return false
+    fun flyBack(id: String, from: Rect, kind: Landing, dark: Boolean, image: ImageBitmap? = null): Boolean {
+        val cover = spots[id]?.cover ?: lastCover?.takeIf { lastBook == id } ?: return false
         if (from.isEmpty) return false
         landing = kind
-        start(id, image, from, returning = true, dark = dark)
+        deskImage = { image }
+        start(id, cover, from, returning = true, dark = dark)
         return true
     }
 
@@ -170,6 +182,7 @@ internal class BookFlight {
         released = false
         alpha = 1f
         travel = if (returning) 1f else 0f
+        deskMix = if (returning && deskImage() != null) 1f else 0f
         if (returning) deskRect = from else shelfRect = from
         bookId = id
         serial++
@@ -182,6 +195,7 @@ internal class BookFlight {
         var target: Rect? = null
         var seen = false
         val start = withFrameNanos { it }
+        var last = start
         while (true) {
             val now = withFrameNanos { it }
             val t = ((now - start) / 1_000_000f / FLIGHT_MS).coerceIn(0f, 1f)
@@ -203,6 +217,8 @@ internal class BookFlight {
                 deskRect = target ?: fixed
                 travel = e
             }
+            mix(back, (now - last) / 1_000_000f)
+            last = now
             if (t >= 1f) break
         }
         landed = true
@@ -210,12 +226,33 @@ internal class BookFlight {
             // Das Cover im Regal blendet unter dem fliegenden wieder ein.
             delay(SHELF_FADE_MS)
         } else {
-            withTimeoutOrNull(RELEASE_WAIT_MS) { snapshotFlow { released }.first { it } }
+            // Auf dem Tisch geht der Deckel noch ganz in das Bild des Readers über, falls es spät kam.
+            withTimeoutOrNull(RELEASE_WAIT_MS) {
+                while (!released) {
+                    val now = withFrameNanos { it }
+                    mix(back = false, (now - last) / 1_000_000f)
+                    last = now
+                }
+            }
         }
         val from = alpha
         animate(from, 0f, animationSpec = tween(FADE_MS)) { value, _ -> alpha = value }
         bookId = null
         cover = null
+    }
+
+    /**
+     * Gegen Ende des Flugs übernimmt das Bild vom Tisch (beim Rückflug zu Beginn umgekehrt). Ist es
+     * beim Anflug erst spät fertig, blendet es in [MIX_FADE_MS] ein statt zu springen; [elapsed] in ms.
+     */
+    private fun mix(back: Boolean, elapsed: Float) {
+        if (deskImage() == null) {
+            deskMix = 0f
+            return
+        }
+        val s = ((travel - MIX_FROM) / (1f - MIX_FROM)).coerceIn(0f, 1f)
+        val wanted = s * s * (3f - 2f * s)
+        deskMix = if (back) wanted else min(wanted, deskMix + elapsed / MIX_FADE_MS)
     }
 
     /** Wo das geschlossene Buch vermutlich liegt, bevor der Reader es meldet. */
@@ -235,6 +272,8 @@ internal class BookFlight {
         screen = size
         val image = cover ?: return@with
         val q = travel
+        val desk = deskImage()?.takeIf { deskMix > 0f }
+        val mixed = landing != Landing.PAGE
         val deskBoard = deskRect.takeUnless { it.isEmpty } ?: estimateDesk() ?: return@with
         val board = lerp(shelfRect, deskBoard, q)
         val lift = sin(PI * q).toFloat()
@@ -249,9 +288,18 @@ internal class BookFlight {
                     size = board.size,
                     cornerRadius = CornerRadius(board.width * 0.02f),
                 )
-                drawCropped(image, board, alpha, if (dark && landing != Landing.PAGE) dimmed(q) else null)
+                // Deckel und Tischbild haben fast dasselbe Format: gestreckt statt beschnitten, damit
+                // beim Übergang nichts verrutscht. Nur auf die erste Seite legt sich der Deckel oben bündig.
+                val filter = if (dark && mixed) dimmed(q) else null
+                if (desk == null || deskMix < 1f) {
+                    if (mixed) drawStretched(image, board, alpha, filter) else drawCropped(image, board, alpha, filter)
+                }
                 // Abends liegt das Buch auf dem Tisch im Halbdunkel.
-                if (dark) drawRect(Color.Black.copy(alpha = NIGHT_SHADE * q * alpha), board.topLeft, board.size)
+                if (dark) drawRect(Color.Black.copy(alpha = NIGHT_SHADE * q * alpha * (1f - deskMix)), board.topLeft, board.size)
+                if (desk != null) {
+                    drawStretched(desk, board, alpha * deskMix, null)
+                    if (dark) drawRect(Color.Black.copy(alpha = DESK_SHADE * alpha * deskMix), board.topLeft, board.size)
+                }
             }
         }
     }
@@ -265,6 +313,18 @@ internal class BookFlight {
 
 /** Lage von [this] auf dem Bildschirm, auch wo es über den Rand eines Elternteils ragt. */
 internal fun LayoutCoordinates.rectInRoot(): Rect = findRootCoordinates().localBoundingBoxOf(this, clipBounds = false)
+
+/** Bild in [dst], auf dessen Format gestreckt. */
+private fun DrawScope.drawStretched(image: ImageBitmap, dst: Rect, alpha: Float, colorFilter: ColorFilter?) {
+    if (dst.width < 1f || dst.height < 1f || alpha <= 0f) return
+    drawImage(
+        image,
+        dstOffset = IntOffset(dst.left.roundToInt(), dst.top.roundToInt()),
+        dstSize = IntSize(dst.width.roundToInt(), dst.height.roundToInt()),
+        alpha = alpha,
+        colorFilter = colorFilter,
+    )
+}
 
 /** Bild in [dst], oben ausgerichtet und beschnitten, falls die Seitenverhältnisse nicht ganz passen. */
 private fun DrawScope.drawCropped(image: ImageBitmap, dst: Rect, alpha: Float, colorFilter: ColorFilter?) {
@@ -317,6 +377,15 @@ private const val FADE_MS = 220
 
 /** So dunkel liegt das Buch abends auf dem Tisch (wie der Kerzenschein im Reader). */
 private const val NIGHT_SHADE = 0.3f
+
+/** Das Bild vom Tisch ist schon abendlich gemalt; so viel dunkler macht es noch das Licht im Reader. */
+private const val DESK_SHADE = 0f
+
+/** Ab diesem Teil des Wegs geht der Deckel aus dem Regal in das Bild vom Tisch über. */
+private const val MIX_FROM = 0.3f
+
+/** Kommt das Bild vom Tisch spät, blendet es in dieser Zeit ein (ms). */
+private const val MIX_FADE_MS = 180f
 
 /** Im Flug: so viel größer, so weit gedreht (Grad), so weit fällt der Schatten (Anteil der Breite). */
 private const val LIFT_SCALE = 0.07f

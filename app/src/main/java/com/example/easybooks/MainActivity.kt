@@ -6,9 +6,15 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Icon
@@ -29,19 +35,20 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.easybooks.ui.BookFlight
-import com.example.easybooks.ui.BookFlightOverlay
-import com.example.easybooks.ui.LocalBookFlight
-import com.example.easybooks.ui.library.LibraryScreen
-import com.example.easybooks.ui.library.LibraryViewModel
 import com.example.easybooks.data.AppSettings
 import com.example.easybooks.data.LibraryTree
 import com.example.easybooks.data.SettingsRepository
 import com.example.easybooks.data.ThemeMode
-import com.example.easybooks.ui.settings.ThemeToggleButton
+import com.example.easybooks.ui.BookFlight
+import com.example.easybooks.ui.BookFlightOverlay
+import com.example.easybooks.ui.LocalBookFlight
+import com.example.easybooks.ui.binding.BinderyActivity
+import com.example.easybooks.ui.library.LibraryScreen
+import com.example.easybooks.ui.library.LibraryViewModel
 import com.example.easybooks.ui.reader.ReaderScreen
 import com.example.easybooks.ui.reader.spread
 import com.example.easybooks.ui.settings.SettingsActivity
+import com.example.easybooks.ui.settings.ThemeToggleButton
 import com.example.easybooks.ui.settings.UpdatePrompt
 import com.example.easybooks.ui.theme.EasyBooksTheme
 import com.example.easybooks.ui.theme.LocalDarkTheme
@@ -129,7 +136,17 @@ private fun EasyBooksNavigation(
     val reducedMotion = rememberReducedMotion()
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalBookFlight provides flight) {
-            NavHost(navController = navController, startDestination = Routes.LIBRARY) {
+            NavHost(
+                navController = navController,
+                startDestination = Routes.LIBRARY,
+                // Zwischen Regal und Lesetisch (issue #63): Der Lesetisch blendet über dem Regal ein,
+                // das bis zuletzt ganz stehen bleibt, und zurück über ihm aus. So scheint nie der
+                // leere Fensterhintergrund durch, während das Buch fliegt.
+                enterTransition = { fadeIn(tween(SCENE_FADE_MS, easing = FastOutSlowInEasing)) },
+                exitTransition = { ExitTransition.KeepUntilTransitionsFinished },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { fadeOut(tween(SCENE_FADE_MS, easing = FastOutSlowInEasing)) },
+            ) {
                 composable(Routes.LIBRARY) {
                     LibraryScreen(
                         vm = libraryViewModel,
@@ -155,7 +172,7 @@ private fun EasyBooksNavigation(
                         bookId = bookId,
                         settings = settings,
                         onBack = { navController.popBackStack() },
-                        onOpenSettings = openSettings,
+                        onOpenBindery = { BinderyActivity.start(context, bookId) },
                         onToggleDark = toggleDark,
                     )
                 }
@@ -164,3 +181,6 @@ private fun EasyBooksNavigation(
         BookFlightOverlay(flight)
     }
 }
+
+/** So lange blenden Regal und Lesetisch ineinander über (ms). */
+private const val SCENE_FADE_MS = 500

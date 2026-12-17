@@ -203,23 +203,12 @@ private fun UpdatesCard(
     onCheckUpdates: () -> Unit,
 ) {
     ParchmentCard(title = stringResource(R.string.settings_updates)) {
-        SegmentedPlaques(
-            options = listOf(
-                UpdateMode.OFF to stringResource(R.string.updates_off),
-                UpdateMode.NOTIFY to stringResource(R.string.updates_notify),
-                UpdateMode.AUTO to stringResource(R.string.updates_auto),
-            ),
-            selected = settings.updates,
-            onSelect = onUpdatesChange,
-        )
-        Hint(
-            stringResource(
-                when (settings.updates) {
-                    UpdateMode.OFF -> R.string.updates_off_hint
-                    UpdateMode.NOTIFY -> R.string.updates_notify_hint
-                    UpdateMode.AUTO -> R.string.updates_auto_hint
-                }
-            )
+        val notify = settings.updates == UpdateMode.NOTIFY
+        SwitchRow(
+            label = stringResource(R.string.updates_notify),
+            hint = stringResource(if (notify) R.string.updates_notify_hint else R.string.updates_off_hint),
+            checked = notify,
+            onCheckedChange = { onUpdatesChange(if (it) UpdateMode.NOTIFY else UpdateMode.OFF) },
         )
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             Text(

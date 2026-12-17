@@ -111,18 +111,19 @@
 
     <!-- Updates -->
     <string name="settings_updates">Updates</string>
-    <string name="updates_off">Aus</string>
-    <string name="updates_notify">Melden</string>
-    <string name="updates_auto">Automatisch</string>
+    <string name="updates_notify">Neue Versionen melden</string>
     <string name="updates_off_hint">Easy Books geht nicht ins Internet. Nach neuen Versionen suchst du selbst.</string>
     <string name="updates_notify_hint">Sucht beim Start auf GitHub nach einer neuen Version und bietet sie an.</string>
-    <string name="updates_auto_hint">Lädt neue Versionen beim Start von GitHub und installiert sie, wenn du die App verlässt.</string>
     <string name="updates_installed">Installiert: Version %1$s</string>
     <string name="updates_check_now">Jetzt suchen</string>
     <string name="update_title">Neue Version</string>
     <string name="update_checking">Suche auf GitHub nach einer neuen Version …</string>
-    <string name="update_up_to_date">Du hast die neueste Version (%1$s).</string>
-    <string name="update_available">Version %1$s ist da. Installiert ist %2$s.</string>
+    <string name="update_installed_label">Installiert</string>
+    <string name="update_available_label">Verfügbar</string>
+    <string name="update_available_value">%1$s vom %2$s</string>
+    <string name="update_size_label">Größe</string>
+    <string name="update_new_label">Neu</string>
+    <string name="update_up_to_date_short">Das ist die neueste Version.</string>
     <string name="update_downloading">Version %1$s wird geladen …</string>
     <string name="update_ready">Version %1$s ist geladen und bereit.</string>
     <string name="update_ready_hint">Android fragt beim ersten Update einmal nach. Danach installiert Easy Books Updates ohne Rückfrage.</string>
@@ -156,11 +157,11 @@
     <string name="bindery_turn">Umdrehen</string>
     <string name="bindery_front">Vorderseite</string>
     <string name="bindery_back">Rückseite</string>
-    <string name="bindery_drawer">Einband</string>
-    <string name="bindery_drawer_open">Schublade mit dem Einband öffnen</string>
+    <string name="bindery_drawer">Designs</string>
+    <string name="bindery_drawer_open">Schublade mit den Designs öffnen</string>
     <string name="bindery_drawer_close">Schublade schließen</string>
-    <string name="bindery_card">Angaben</string>
     <string name="bindery_pages">Seiten</string>
+    <string name="bindery_order">Auftrag Nr. %1$s</string>
     <string name="bindery_saved">Wird beim Verlassen gespeichert</string>
     <string name="bindery_row_color">Leder</string>
     <string name="bindery_row_size">Titelbild</string>

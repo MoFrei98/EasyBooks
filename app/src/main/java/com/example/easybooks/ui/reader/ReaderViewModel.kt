@@ -15,6 +15,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.easybooks.R
 import com.example.easybooks.data.Binding
+import com.example.easybooks.data.ReadState
 import com.example.easybooks.easyBooksApp
 import com.example.easybooks.pdf.Crop
 import com.example.easybooks.pdf.CropMath
@@ -29,6 +30,8 @@ import com.example.easybooks.reflow.ScreenPage
 import com.example.easybooks.reflow.indexOf
 import com.example.easybooks.reflow.position
 import com.example.easybooks.reflow.reflowScale
+import java.io.FileNotFoundException
+import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -39,9 +42,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.FileNotFoundException
-import kotlin.math.max
 
 sealed interface ReaderState {
     data object Loading : ReaderState
@@ -130,12 +132,31 @@ class ReaderViewModel(app: Application, private val bookId: String) : AndroidVie
         }
         document = doc
         fileSize = book.fileSize
-        position = ReadingPosition(book.lastPage.coerceIn(0, doc.pageCount - 1), book.lastPageOffset.coerceIn(0f, 1f))
+        position = if (book.readState == ReadState.FINISHED) {
+            // Zu Ende gelesen: Beim nächsten Öffnen geht es wieder von vorn los. Gespeichert wird
+            // das erst beim Umblättern, bis dahin bleibt das Siegel am Buch.
+            ReadingPosition(0)
+        } else {
+            ReadingPosition(book.lastPage.coerceIn(0, doc.pageCount - 1), book.lastPageOffset.coerceIn(0f, 1f))
+        }
         val now = System.currentTimeMillis()
         easyBooks.appScope.launch {
             repo.update(bookId) { it.copy(lastOpenedAt = now, pageCount = doc.pageCount) }
         }
         _state.value = ReaderState.Ready(title = book.title, pageCount = doc.pageCount, author = book.author, binding = book.binding)
+        // Kommt man aus der Buchbinderei zurück, liegt das Buch gleich im neuen Einband auf dem Tisch.
+        repo.books
+            .map { books -> books.firstOrNull { it.uuid == bookId } }
+            .filterNotNull()
+            .collect { changed ->
+                _state.update { state ->
+                    if (state is ReaderState.Ready) {
+                        state.copy(title = changed.title, author = changed.author, binding = changed.binding)
+                    } else {
+                        state
+                    }
+                }
+            }
     }
 
     private fun fail(@StringRes message: Int, canRemove: Boolean = true) {
@@ -257,7 +278,9 @@ class ReaderViewModel(app: Application, private val bookId: String) : AndroidVie
     fun onReflowPageSettled(layout: ReflowLayout, index: Int) {
         val engine = reflow ?: return
         val page = layout.pages.getOrNull(index) ?: return
-        savePosition(page.position(engine.lineCount(page.startPage)))
+        // Nur wirklich Neues speichern: Ein zu Ende gelesenes Buch behält sein Siegel, bis man blättert.
+        val pos = page.position(engine.lineCount(page.startPage))
+        if (pos != position) savePosition(pos)
     }
 
     /** @param fullSheet Bildseiten auf einem Blatt in voller Größe (aufgeschlagenes Buch) */

@@ -232,7 +232,9 @@ internal fun Modifier.readerDesk(
     shown: () -> Float,
     view: () -> Float,
 ): Modifier = drawBehind {
-    drawRect(if (dark) Palette.Night else Palette.WoodDark)
+    // Bis der Tisch gemalt ist, liegt schon Holz da (issue #63): Das ankommende Buch landet nicht
+    // auf einer leeren Fläche.
+    drawWood(dark)
     if (desk != null) {
         val extra = size.width * (Desk.WIDTH - 1f)
         translate(left = -view().coerceIn(0f, 1f) * extra) {
