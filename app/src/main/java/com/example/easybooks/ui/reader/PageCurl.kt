@@ -127,6 +127,24 @@ internal object PageCurl {
         return mesh
     }
 
+    /**
+     * Zeigt die Zelle ([col], [row]) im Bild die Rückseite des Blatts? Dann ist das projizierte
+     * Viereck gespiegelt (Fläche < 0).
+     */
+    fun backFacing(mesh: Mesh, col: Int, row: Int): Boolean {
+        val corners = intArrayOf(
+            mesh.index(col, row), mesh.index(col + 1, row),
+            mesh.index(col + 1, row + 1), mesh.index(col, row + 1),
+        )
+        var sum = 0f
+        for (k in corners.indices) {
+            val i = corners[k]
+            val j = corners[(k + 1) % corners.size]
+            sum += mesh.x[i] * mesh.y[j] - mesh.x[j] * mesh.y[i]
+        }
+        return sum < 0f
+    }
+
     private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
         val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
@@ -199,54 +217,87 @@ internal fun DrawScope.drawCurledPage(
             triangles.draw(canvas)
         }
 
-        // 2. Vorderseite: Bild auf das gebogene Gitter legen, je Punkt schattiert.
-        if (bitmap != null) {
-            val verts = FloatArray(mesh.x.size * 2)
-            val colors = IntArray(mesh.x.size)
-            for (i in mesh.x.indices) {
-                verts[i * 2] = mesh.x[i]
-                verts[i * 2 + 1] = mesh.y[i]
-                val light = PageCurl.frontLight(mesh.angle[i])
-                colors[i] = Color(light, light, light).toArgb()
-            }
-            meshPaint.colorFilter = colorFilter?.asAndroidColorFilter()
-            canvas.drawBitmapMesh(bitmap.asAndroidBitmap(), cols, rows, verts, 0, colors, 0, meshPaint)
-        }
-
-        // 3. Rückseite (und Vorderseite, solange noch kein Bild da ist) als Papier. Bei altem
-        //    Papier liegt eine eigene Rückseite als Textur darauf, mit denselben Fransen.
+        // 2. Zellen nach Seite sortieren: Rückseite als Papier oder, bei altem Papier, mit eigener
+        //    Textur (dieselben Fransen); Vorderseite als Bild, solange es fehlt als Papier.
         val textured = backBitmap != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         val back = if (textured) TexturedTriangles(backBitmap!!.asAndroidBitmap(), backMirrored, backColorFilter) else null
-        val paper = Triangles()
+        val backPaper = Triangles()
+        val frontPaper = Triangles()
+        // Beim Zurückblättern liegt das Bild der Vorderseite über der Rückseite und darf nur auf
+        // die Zellen, die nach vorn zeigen (siehe unten).
+        val frontCells = if (backward && bitmap != null) android.graphics.Path() else null
         for (row in 0 until rows) {
             for (col in 0 until cols) {
                 val a = mesh.index(col, row)
                 val b = mesh.index(col + 1, row)
                 val c = mesh.index(col + 1, row + 1)
                 val d = mesh.index(col, row + 1)
-                val backSide = signedArea(mesh, a, b, c, d) < 0f
-                if (!backSide && bitmap != null) continue
-                fun shade(i: Int): Int {
-                    val light = if (backSide) PageCurl.backLight(mesh.angle[i]) else PageCurl.frontLight(mesh.angle[i])
-                    return paperColor.shaded(light).toArgb()
+                if (!PageCurl.backFacing(mesh, col, row)) {
+                    if (bitmap == null) {
+                        fun shade(i: Int): Int = paperColor.shaded(PageCurl.frontLight(mesh.angle[i])).toArgb()
+                        frontPaper.quad(
+                            mesh.x[a], mesh.y[a], shade(a), mesh.x[b], mesh.y[b], shade(b),
+                            mesh.x[c], mesh.y[c], shade(c), mesh.x[d], mesh.y[d], shade(d),
+                        )
+                    } else frontCells?.addCell(mesh, a, b, c, d)
+                    continue
                 }
-                if (backSide && back != null) {
+                if (back != null) {
                     fun light(i: Int): Int = Color.White.shaded(PageCurl.backLight(mesh.angle[i])).toArgb()
                     back.quad(
                         mesh, cols, rows,
                         intArrayOf(col, col + 1, col + 1, col), intArrayOf(row, row, row + 1, row + 1),
                         intArrayOf(a, b, c, d).map { light(it) }.toIntArray(),
                     )
-                    continue
+                } else {
+                    fun shade(i: Int): Int = paperColor.shaded(PageCurl.backLight(mesh.angle[i])).toArgb()
+                    backPaper.quad(
+                        mesh.x[a], mesh.y[a], shade(a), mesh.x[b], mesh.y[b], shade(b),
+                        mesh.x[c], mesh.y[c], shade(c), mesh.x[d], mesh.y[d], shade(d),
+                    )
                 }
-                paper.quad(
-                    mesh.x[a], mesh.y[a], shade(a), mesh.x[b], mesh.y[b], shade(b),
-                    mesh.x[c], mesh.y[c], shade(c), mesh.x[d], mesh.y[d], shade(d),
-                )
             }
         }
-        paper.draw(canvas)
-        back?.draw(canvas)
+
+        // Vorderseite: Bild auf das gebogene Gitter legen, je Punkt schattiert.
+        val drawFront = {
+            if (bitmap != null) {
+                val verts = FloatArray(mesh.x.size * 2)
+                val colors = IntArray(mesh.x.size)
+                for (i in mesh.x.indices) {
+                    verts[i * 2] = mesh.x[i]
+                    verts[i * 2 + 1] = mesh.y[i]
+                    val light = PageCurl.frontLight(mesh.angle[i])
+                    colors[i] = Color(light, light, light).toArgb()
+                }
+                meshPaint.colorFilter = colorFilter?.asAndroidColorFilter()
+                if (frontCells != null) {
+                    canvas.save()
+                    canvas.clipPath(frontCells)
+                }
+                canvas.drawBitmapMesh(bitmap.asAndroidBitmap(), cols, rows, verts, 0, colors, 0, meshPaint)
+                if (frontCells != null) canvas.restore()
+            }
+            frontPaper.draw(canvas)
+        }
+        val drawBack = {
+            backPaper.draw(canvas)
+            back?.draw(canvas)
+        }
+
+        // 3. Vom Buchrücken aus hebt sich das Blatt immer höher: Was näher am Rücken liegt, liegt
+        //    tiefer und kommt zuerst. Vorwärts dreht sich der freie Rand zuerst um, die Rückseite
+        //    liegt oben. Beim Zurückblättern zeigt der freie Rand schon die Vorderseite, während am
+        //    Rücken noch die Rückseite zu sehen ist; dann liegt die Vorderseite oben. Andersherum
+        //    gezeichnet schob sich die Rückseite vor die vorauseilende Kante, und das Blatt sah ab
+        //    der Hälfte spiegelverkehrt umgeblättert aus (issue #65).
+        if (backward) {
+            drawBack()
+            drawFront()
+        } else {
+            drawFront()
+            drawBack()
+        }
     }
 
     // 4. Feine Kante am freien Rand, damit sich die Seite vom Hintergrund abhebt
@@ -267,15 +318,13 @@ private fun rightmost(mesh: PageCurl.Mesh, row: Int): Float {
     return result
 }
 
-/** Vorzeichen > 0: Viereck zeigt die Vorderseite, < 0: es ist gespiegelt (Rückseite). */
-private fun signedArea(mesh: PageCurl.Mesh, vararg corners: Int): Float {
-    var sum = 0f
-    for (k in corners.indices) {
-        val i = corners[k]
-        val j = corners[(k + 1) % corners.size]
-        sum += mesh.x[i] * mesh.y[j] - mesh.x[j] * mesh.y[i]
-    }
-    return sum
+/** Hängt die Zelle mit den Gitterpunkten [a], [b], [c], [d] als Viereck an. */
+private fun android.graphics.Path.addCell(mesh: PageCurl.Mesh, a: Int, b: Int, c: Int, d: Int) {
+    moveTo(mesh.x[a], mesh.y[a])
+    lineTo(mesh.x[b], mesh.y[b])
+    lineTo(mesh.x[c], mesh.y[c])
+    lineTo(mesh.x[d], mesh.y[d])
+    close()
 }
 
 private fun Color.shaded(light: Float) = Color(red * light, green * light, blue * light, alpha)
