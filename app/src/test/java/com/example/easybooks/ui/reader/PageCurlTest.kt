@@ -73,6 +73,43 @@ class PageCurlTest {
         }
     }
 
+    /**
+     * Seiten der Zellen einer Zeile vom Buchrücken zum freien Rand, zusammengefasst: z. B. "VR" =
+     * erst Vorderseite, dann Rückseite. Entlang des Blatts liegt jede Zelle höher als die davor.
+     */
+    private fun faces(m: PageCurl.Mesh, row: Int): String =
+        (0 until m.cols).map { if (PageCurl.backFacing(m, it, row)) 'R' else 'V' }
+            .joinToString("").replace(Regex("(.)\\1+"), "$1")
+
+    @Test
+    fun `turning forward shows the front near the spine and the back above it`() {
+        // Gezeichnet wird vom Rücken aus: erst die tiefere Vorderseite, dann die Rückseite darüber.
+        for (progress in listOf(0.2f, 0.4f, 0.5f, 0.6f, 0.8f)) {
+            for (grab in listOf(0.05f, 0.5f, 0.95f)) {
+                val m = PageCurl.project(w, h, progress, grab)
+                for (row in 0 until m.rows) {
+                    val f = faces(m, row)
+                    assertTrue("vorwärts p=$progress grab=$grab Zeile $row: $f", f == "V" || f == "R" || f == "VR")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `turning back shows the back near the spine and the front above it`() {
+        // Beim Zurückblättern umgekehrt: Am Rücken liegt die Rückseite tiefer, die vorauseilende
+        // Vorderseite darüber. Deshalb wird dort zuerst die Rückseite gezeichnet (issue #65).
+        for (progress in listOf(0.2f, 0.4f, 0.5f, 0.6f, 0.8f)) {
+            for (grab in listOf(0.05f, 0.5f, 0.95f)) {
+                val m = PageCurl.project(w, h, progress, grab, backward = true)
+                for (row in 0 until m.rows) {
+                    val f = faces(m, row)
+                    assertTrue("zurück p=$progress grab=$grab Zeile $row: $f", f == "V" || f == "R" || f == "RV")
+                }
+            }
+        }
+    }
+
     @Test
     fun `turning back with a corner grab lifts that corner first`() {
         // Oben gegriffen: Die obere Ecke hat sich schon weiter nach rechts gedreht als die untere.
