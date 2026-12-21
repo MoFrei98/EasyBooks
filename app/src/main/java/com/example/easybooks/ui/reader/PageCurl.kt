@@ -223,32 +223,44 @@ internal fun DrawScope.drawCurledPage(
         val back = if (textured) TexturedTriangles(backBitmap!!.asAndroidBitmap(), backMirrored, backColorFilter) else null
         val backPaper = Triangles()
         val frontPaper = Triangles()
-        // Beim Zurückblättern liegt das Bild der Vorderseite über der Rückseite und darf nur auf
-        // die Zellen, die nach vorn zeigen (siehe unten).
-        val frontCells = if (backward && bitmap != null) android.graphics.Path() else null
+        // Beim Zurückblättern liegt das Bild der Vorderseite über der Rückseite (siehe unten). Dann
+        // bekommen nur die Zellen, die nach vorn zeigen, das Bild. Das ganze Gitter malte auch die
+        // Zellen der Rückseite mit dem Bild der Vorderseite, und weil es Zeile für Zeile zeichnet,
+        // legten sie sich über die Zeile davor und zerschnitten die Seite in Streifen.
+        // Ab Android 10 als einzelne Dreiecke, davor mit dem Gitter, beschnitten auf diese Zellen.
+        val frontOnly = backward && bitmap != null
+        val frontTextured = if (frontOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            TexturedTriangles(bitmap!!.asAndroidBitmap(), colorFilter = colorFilter)
+        } else null
+        val frontCells = if (frontOnly && frontTextured == null) android.graphics.Path() else null
         for (row in 0 until rows) {
             for (col in 0 until cols) {
                 val a = mesh.index(col, row)
                 val b = mesh.index(col + 1, row)
                 val c = mesh.index(col + 1, row + 1)
                 val d = mesh.index(col, row + 1)
+                val cs = intArrayOf(col, col + 1, col + 1, col)
+                val rs = intArrayOf(row, row, row + 1, row + 1)
                 if (!PageCurl.backFacing(mesh, col, row)) {
-                    if (bitmap == null) {
-                        fun shade(i: Int): Int = paperColor.shaded(PageCurl.frontLight(mesh.angle[i])).toArgb()
-                        frontPaper.quad(
-                            mesh.x[a], mesh.y[a], shade(a), mesh.x[b], mesh.y[b], shade(b),
-                            mesh.x[c], mesh.y[c], shade(c), mesh.x[d], mesh.y[d], shade(d),
-                        )
-                    } else frontCells?.addCell(mesh, a, b, c, d)
+                    when {
+                        bitmap == null -> {
+                            fun shade(i: Int): Int = paperColor.shaded(PageCurl.frontLight(mesh.angle[i])).toArgb()
+                            frontPaper.quad(
+                                mesh.x[a], mesh.y[a], shade(a), mesh.x[b], mesh.y[b], shade(b),
+                                mesh.x[c], mesh.y[c], shade(c), mesh.x[d], mesh.y[d], shade(d),
+                            )
+                        }
+                        frontTextured != null -> {
+                            fun light(i: Int): Int = Color.White.shaded(PageCurl.frontLight(mesh.angle[i])).toArgb()
+                            frontTextured.quad(mesh, cols, rows, cs, rs, intArrayOf(a, b, c, d).map { light(it) }.toIntArray())
+                        }
+                        else -> frontCells?.addCell(mesh, a, b, c, d)
+                    }
                     continue
                 }
                 if (back != null) {
                     fun light(i: Int): Int = Color.White.shaded(PageCurl.backLight(mesh.angle[i])).toArgb()
-                    back.quad(
-                        mesh, cols, rows,
-                        intArrayOf(col, col + 1, col + 1, col), intArrayOf(row, row, row + 1, row + 1),
-                        intArrayOf(a, b, c, d).map { light(it) }.toIntArray(),
-                    )
+                    back.quad(mesh, cols, rows, cs, rs, intArrayOf(a, b, c, d).map { light(it) }.toIntArray())
                 } else {
                     fun shade(i: Int): Int = paperColor.shaded(PageCurl.backLight(mesh.angle[i])).toArgb()
                     backPaper.quad(
@@ -261,7 +273,9 @@ internal fun DrawScope.drawCurledPage(
 
         // Vorderseite: Bild auf das gebogene Gitter legen, je Punkt schattiert.
         val drawFront = {
-            if (bitmap != null) {
+            if (frontTextured != null) {
+                frontTextured.draw(canvas)
+            } else if (bitmap != null) {
                 val verts = FloatArray(mesh.x.size * 2)
                 val colors = IntArray(mesh.x.size)
                 for (i in mesh.x.indices) {
