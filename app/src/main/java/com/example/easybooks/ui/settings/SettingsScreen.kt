@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -62,6 +64,7 @@ fun SettingsScreen(
     onThemeChange: (ThemeMode) -> Unit,
     onPageSizeChange: (ZoomMode) -> Unit,
     onViewChange: (ReadingView) -> Unit,
+    onAtmosphericLightChange: (Boolean) -> Unit,
     onPageTurnSoundChange: (Boolean) -> Unit,
     onChooseLibraryFolder: () -> Unit,
     onUpdatesChange: (UpdateMode) -> Unit,
@@ -125,6 +128,18 @@ fun SettingsScreen(
                             if (settings.view == ReadingView.OLD_BOOK) R.string.view_old_book_hint else R.string.view_slideshow_hint
                         )
                     )
+                    // Nur über dem aufgeschlagenen Buch hängt eine Lampe (issue #69).
+                    if (settings.view == ReadingView.OLD_BOOK) {
+                        Spacer(Modifier.height(12.dp))
+                        SwitchRow(
+                            label = stringResource(R.string.atmospheric_light),
+                            hint = stringResource(
+                                if (settings.atmosphericLight) R.string.atmospheric_light_hint else R.string.atmospheric_light_off_hint
+                            ),
+                            checked = settings.atmosphericLight,
+                            onCheckedChange = onAtmosphericLightChange,
+                        )
+                    }
                 }
 
                 ParchmentCard(title = stringResource(R.string.settings_page_size)) {

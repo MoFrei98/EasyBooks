@@ -25,7 +25,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/library.png" height="400" alt="Library in front of a softly blurred wall of books: folders as shelf boards, a finished book with a wax seal">
+  <img src="docs/screenshots/library.png" height="400" alt="Library in front of a softly blurred wall of books: a folder as a shelf board, finished books with a wax seal">
   &nbsp;
   <img src="docs/screenshots/reading.png" height="400" alt="An open book on the desk, with a pair of spectacles beside the left page">
   &nbsp;
@@ -55,7 +55,7 @@
 - **Every book has its own binding:** leather in one of six colours, gold tooling and its title stamped on the cover. New books get a random binding.
 - **Folders are shelf boards** on brackets with their books on them, in front of a wall of books that scrolls a little slower than your books.
 - **Brass and candlelight:** the filters are brass library signs, and the chosen one glows as if a candle were held in front of it. Adding a PDF is a bronze sign with a plus and a book. Light and dark are switched with a candle: it is lit with the strike of a match and goes out with a soft hiss and a wisp of smoke.
-- **Search** hides behind a pair of spectacles, the **settings** behind a quill on paper. In the settings you stand at a desk in the library, lit by a green banker's lamp.
+- **Search** hides behind a pair of spectacles, the **settings** behind a brass cogwheel. In the settings you stand at a desk in the library, lit by a green banker's lamp.
 - **Finished books** carry a red wax seal with a little paper tag: *Beendet*.
 
 ### Reading at the desk (Android, view *Altes Buch*)
@@ -63,8 +63,8 @@
 - **The book flies to the desk:** when you open a book, its cover flies off the shelf onto the desk and the library fades into the reading room. A book you have started lies closed first and then opens at your page. The back arrow closes it onto its cover and it flies back to its place on the shelf.
 - **Pages of aged paper** with slightly frayed edges. From a left page to the right one your eyes just move on. Only after a right page you turn the leaf: you first see the page after next underneath, then your view glides over to the left page. Turning back, the outer edge of the leaf lifts first.
 - **A hard cover:** if the first page is a picture, it becomes the cover, which swings open and lands with a soft thud. Drag the last leaf and the back cover follows your finger and closes over the book.
-- **A desk of its own for every book:** spectacles, a sealed letter, an inkwell and a quill lie around the book, casually and at an angle, and differently for every book. As you read, your view moves across the desk with you. Above the desk hangs a lamp whose warm light flickers gently over the book.
-- **No bars while you read** until you tap the middle. The top bar has the candle and a book with a pencil, which takes you to the bookbinder's bench.
+- **A desk of its own for every book:** spectacles, a sealed letter, an inkwell and a quill lie around the book, casually and at an angle, and differently for every book. As you read, your view moves across the desk with you. Above the desk hangs a lamp whose warm light flickers gently over the book. You turn its wick up and down with a brass wheel, as on an oil lamp: drag it up for more light, down for less. The brighter it burns, the calmer the flame. Prefer steady light? Turn off *Atmosphärisches Licht* (atmospheric light) in the settings.
+- **No bars while you read** until you tap the middle. The top bar has the candle and a book with a pencil, which takes you to the bookbinder's bench. The wheel of the lamp comes out at the right edge.
 
 Prefer it plain? Choose the view *Slideshow*. The iPhone app keeps its plain look.
 
@@ -131,7 +131,7 @@ Easy Books is not in the App Store. Apple only lets an iPhone run apps that are 
 
 **iPhone:** nothing to set up. Your library is the folder **On My iPhone › Easy Books** in the Files app. Put PDFs there, or open a PDF in another app and choose **Share → Easy Books**.
 
-**Reading:** swipe or tap the right or left edge to turn the page. Tap the middle to show the toolbars, use the slider to jump to any page. Text size, design (light/dark) and the view (on Android *Slideshow* or *Altes Buch*) are in the settings: on Android the quill on paper in the library, on iPhone the gear icon.
+**Reading:** swipe or tap the right or left edge to turn the page. Tap the middle to show the toolbars, use the slider to jump to any page. Text size, design (light/dark) and the view (on Android *Slideshow* or *Altes Buch*) are in the settings: on Android the brass cogwheel in the library, on iPhone the gear icon.
 
 ## Privacy
 

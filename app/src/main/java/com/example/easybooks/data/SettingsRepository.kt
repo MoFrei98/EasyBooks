@@ -3,6 +3,7 @@ package com.example.easybooks.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.easybooks.update.UpdateMode
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +37,9 @@ enum class PageTurn {
     SLIDE,
 }
 
+/** So hell brennt die Lampe über dem Lesetisch, solange niemand an ihr dreht (0 = kleinster Docht, 1 = größter). */
+const val LAMP_STANDARD = 0.5f
+
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** Seitenausschnitt im Reader, gilt für alle Bücher. */
@@ -43,6 +47,10 @@ data class AppSettings(
     val view: ReadingView = ReadingView.OLD_BOOK,
     /** Papiergeräusch beim Umblättern. */
     val pageTurnSound: Boolean = false,
+    /** Lampe über dem Lesetisch, deren Schein über Buch und Tisch flackert; ohne sie ist es gleichmäßig hell. */
+    val atmosphericLight: Boolean = true,
+    /** Helligkeit dieser Lampe, 0..1, am Rädchen im Reader eingestellt (issue #69). */
+    val lampLight: Float = LAMP_STANDARD,
     /** Bibliotheksordner auf dem Gerät (Tree-URI) oder `null`, solange keiner gewählt ist. */
     val libraryTree: String? = null,
     /** Lesbare Bezeichnung des Bibliotheksordners, z. B. "Documents/Easy Books". */
@@ -67,6 +75,8 @@ class SettingsRepository(private val context: Context) {
     /** Früher eigene Einstellung "Blättern"; nur noch zum Übernehmen einer gewählten Slideshow. */
     private val pageTurnKey = stringPreferencesKey("page_turn")
     private val pageTurnSoundKey = booleanPreferencesKey("page_turn_sound")
+    private val atmosphericLightKey = booleanPreferencesKey("atmospheric_light")
+    private val lampLightKey = floatPreferencesKey("lamp_light")
     private val pageSizeKey = stringPreferencesKey("page_size")
     private val libraryTreeKey = stringPreferencesKey("library_tree")
     private val libraryLabelKey = stringPreferencesKey("library_label")
@@ -82,6 +92,8 @@ class SettingsRepository(private val context: Context) {
                 view = prefs[viewKey]?.let { enumOrDefault(it, ReadingView.OLD_BOOK) }
                     ?: if (prefs[pageTurnKey] == "SLIDE") ReadingView.SLIDESHOW else ReadingView.OLD_BOOK,
                 pageTurnSound = prefs[pageTurnSoundKey] ?: false,
+                atmosphericLight = prefs[atmosphericLightKey] ?: true,
+                lampLight = (prefs[lampLightKey] ?: LAMP_STANDARD).coerceIn(0f, 1f),
                 libraryTree = prefs[libraryTreeKey],
                 libraryLabel = prefs[libraryLabelKey],
                 sort = enumOrDefault(prefs[sortKey], LibrarySort.RECENT),
@@ -106,6 +118,14 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPageTurnSound(value: Boolean) {
         context.easyBooksDataStore.edit { it[pageTurnSoundKey] = value }
+    }
+
+    suspend fun setAtmosphericLight(value: Boolean) {
+        context.easyBooksDataStore.edit { it[atmosphericLightKey] = value }
+    }
+
+    suspend fun setLampLight(value: Float) {
+        context.easyBooksDataStore.edit { it[lampLightKey] = value.coerceIn(0f, 1f) }
     }
 
     suspend fun setLibraryFolder(treeUri: String, label: String) {

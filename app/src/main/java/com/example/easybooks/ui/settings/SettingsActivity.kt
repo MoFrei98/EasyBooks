@@ -96,6 +96,7 @@ private fun Settings(app: EasyBooksApp, settings: AppSettings, onBack: () -> Uni
         onThemeChange = { scope.launch { repo.setTheme(it) } },
         onPageSizeChange = { scope.launch { repo.setPageSize(it) } },
         onViewChange = { scope.launch { repo.setView(it) } },
+        onAtmosphericLightChange = { scope.launch { repo.setAtmosphericLight(it) } },
         onPageTurnSoundChange = { scope.launch { repo.setPageTurnSound(it) } },
         onChooseLibraryFolder = { treePicker.launch(LibraryTree.DOCUMENTS_HINT) },
         onUpdatesChange = { scope.launch { repo.setUpdates(it) } },

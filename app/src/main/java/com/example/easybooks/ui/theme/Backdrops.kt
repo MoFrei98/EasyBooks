@@ -43,7 +43,14 @@ internal enum class Scene {
 
 private data class SceneKey(val scene: Scene, val width: Int, val height: Int, val dark: Boolean)
 
-private data class DeskKey(val width: Int, val height: Int, val dark: Boolean, val place: BookPlace?, val seed: Int)
+private data class DeskKey(
+    val width: Int,
+    val height: Int,
+    val dark: Boolean,
+    val place: BookPlace?,
+    val lamp: Boolean,
+    val seed: Int,
+)
 
 /** Fertig gemalte Szenen und Tische, damit sie beim Zurückkehren nicht neu entstehen müssen. */
 private object SceneCache {
@@ -194,29 +201,44 @@ private fun sceneVeil(scene: Scene, dark: Boolean): Color = when (scene) {
  * Der Lesetisch im Reader (siehe [Desk]) für eine Fläche von [width] × [height] Pixeln. Mit
  * [objects] liegt dort das aufgeschlagene Buch an [place], drumherum die Gegenstände, angeordnet
  * nach [seed]; bis die Lage bekannt ist, gibt es noch kein Bild. Während ein neues Bild entsteht,
- * bleibt das alte stehen.
+ * bleibt das alte stehen. Mit [lamp] hängt eine Lampe darüber, sonst ist es gleichmäßig hell.
  */
 @Composable
-internal fun rememberDesk(width: Int, height: Int, dark: Boolean, objects: Boolean, place: BookPlace?, seed: Int = 0): PaintedDesk? {
-    val key = DeskKey(width, height, dark, if (objects) place else null, seed)
+internal fun rememberDesk(
+    width: Int,
+    height: Int,
+    dark: Boolean,
+    objects: Boolean,
+    place: BookPlace?,
+    lamp: Boolean,
+    seed: Int = 0,
+): PaintedDesk? {
+    val key = DeskKey(width, height, dark, if (objects) place else null, lamp, seed)
     var desk by remember { mutableStateOf<PaintedDesk?>(null) }
     LaunchedEffect(key) {
         if (width <= 0 || height <= 0 || (objects && place == null)) return@LaunchedEffect
         val image = SceneCache.get(key) ?: withContext(Dispatchers.Default) {
-            Desk.paint(width, height, key.place, dark, seed).asImageBitmap()
+            Desk.paint(width, height, key.place, dark, lamp, seed).asImageBitmap()
         }.also { SceneCache.put(key, it) }
-        desk = PaintedDesk(image, width, height, key.place, dark)
+        desk = PaintedDesk(image, width, height, key.place, dark, lamp)
     }
     return desk
 }
 
 /** Ein gemalter Lesetisch (siehe [rememberDesk]): das Bild und wo darauf das Buch liegt. */
-internal class PaintedDesk(val image: ImageBitmap, width: Int, height: Int, place: BookPlace?, val dark: Boolean) {
+internal class PaintedDesk(
+    val image: ImageBitmap,
+    width: Int,
+    height: Int,
+    place: BookPlace?,
+    val dark: Boolean,
+    lamp: Boolean,
+) {
     /**
      * Neben dem Buch hängt über dem Bildschirm eine Lampe, deren Licht flackert: wo sie auf dem
-     * ganzen Tisch hängt, sonst (Slideshow) null.
+     * ganzen Tisch hängt, sonst (Slideshow oder ausgeschaltet) null.
      */
-    val light: Offset? = if (place != null) Desk.light(width, height) else null
+    val light: Offset? = if (lamp && place != null) Desk.light(width, height) else null
 
     /** Wie weit ihr Licht reicht (Pixel). */
     val reach: Float = Desk.lightReach(height)

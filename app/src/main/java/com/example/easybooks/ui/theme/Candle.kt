@@ -18,8 +18,11 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.isSupported
 import androidx.compose.ui.platform.LocalContext
+import com.example.easybooks.data.LAMP_STANDARD
 import kotlinx.coroutines.delay
+import kotlin.math.PI
 import kotlin.math.sin
 
 /**
@@ -92,27 +95,67 @@ internal object Candle {
 }
 
 /**
- * Schein der Lampe über dem Bildschirm (siehe [Desk.light]) auf dem Buch, abends: nach oben zur
- * Lampe hin warm, weiter weg dunkler. Wird mit [BlendMode.SrcAtop] über die Seiten gelegt, damit
- * nur sie getönt werden.
+ * Der Docht der Lampe über dem Lesetisch, eingestellt am Rädchen im Reader (issue #69). [level] geht
+ * von 0 (heruntergedreht, es glimmt nur noch) bis 1 (ganz hoch); bei [LAMP_STANDARD] sieht der Tisch
+ * aus wie gemalt.
  */
-internal fun lampShade(light: Offset, reach: Float): Brush = Brush.radialGradient(
-    0f to Color(0xFFFFB060).copy(alpha = 0.12f),
-    0.35f to Color(0xFFFFB060).copy(alpha = 0f),
-    0.6f to Color.Black.copy(alpha = 0.12f),
-    1f to Color.Black.copy(alpha = 0.36f),
-    center = light,
-    radius = reach,
-)
+internal object LampWick {
+
+    /** So weit dreht sich das Rädchen von einem Anschlag zum anderen (Grad). */
+    const val SWEEP = 270f
+
+    /** Wie viel dunkler als gemalt, 0..1. */
+    fun dim(level: Float): Float = ((LAMP_STANDARD - level) / LAMP_STANDARD).coerceIn(0f, 1f)
+
+    /** Wie viel heller als gemalt, 0..1. */
+    fun boost(level: Float): Float = ((level - LAMP_STANDARD) / (1f - LAMP_STANDARD)).coerceIn(0f, 1f)
+
+    /** Stärke des warmen Schimmers um 1: Je größer die Flamme, desto mehr. */
+    fun glow(level: Float): Float = 1f - 0.6f * dim(level) + 0.8f * boost(level)
+
+    /** Unruhe der Flamme um 1: Eine kleine flackert, eine große brennt fast ruhig. */
+    fun flicker(level: Float): Float = 1f + 0.5f * dim(level) - 0.8f * boost(level)
+
+    /** Stellung des Rädchens in Grad, im Uhrzeigersinn; bei [LAMP_STANDARD] 0. */
+    fun angle(level: Float): Float = (level - LAMP_STANDARD) * SWEEP
+
+    /**
+     * Der Finger zieht am linken Rand eines Rädchens mit [radius] um [dy] Pixel (nach unten positiv):
+     * Es rollt unter ihm mit, nach oben wird es heller. Am Ende ist ein Anschlag.
+     */
+    fun turned(level: Float, dy: Float, radius: Float): Float {
+        val degrees = -dy / radius * 180f / PI.toFloat()
+        return (level + degrees / SWEEP).coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * Schein der Lampe über dem Bildschirm (siehe [Desk.light]) auf dem Buch, abends: nach oben zur
+ * Lampe hin warm, weiter weg dunkler, bei hoch gedrehtem Docht ([level], siehe [LampWick]) weniger.
+ * Wird mit [BlendMode.SrcAtop] über die Seiten gelegt, damit nur sie getönt werden.
+ */
+internal fun lampShade(light: Offset, reach: Float, level: Float): Brush {
+    val shade = 1f - 0.7f * LampWick.boost(level)
+    return Brush.radialGradient(
+        0f to Color(0xFFFFB060).copy(alpha = 0.12f),
+        0.35f to Color(0xFFFFB060).copy(alpha = 0f),
+        0.6f to Color.Black.copy(alpha = 0.12f * shade),
+        1f to Color.Black.copy(alpha = 0.36f * shade),
+        center = light,
+        radius = reach,
+    )
+}
 
 /**
  * Flackern des Lichts von oben: ein warmer Schimmer, der von der Lampe bei [light] her über Tisch
  * und Buch zieht, im Takt einer Flamme (Zeit [t], siehe [rememberCandleTime]). Tagsüber nur ein
- * Hauch, abends deutlich (issue #56).
+ * Hauch, abends deutlich (issue #56). Ist der Docht verstellt ([level], siehe [LampWick]), werden
+ * Tisch und Buch als Ganzes dunkler oder heller; je heller, desto ruhiger das Licht (issue #69).
  */
-internal fun DrawScope.drawLampFlicker(light: Offset, reach: Float, t: Float, dark: Boolean) {
-    val flame = Candle.brightness(t)
-    val warm = if (dark) (0.05f + 0.6f * (flame - 1f)).coerceIn(0f, 0.14f)
+internal fun DrawScope.drawLampLight(light: Offset, reach: Float, t: Float, dark: Boolean, level: Float) {
+    val flame = 1f + (Candle.brightness(t) - 1f) * LampWick.flicker(level)
+    drawWick(light, reach, flame, dark, level)
+    val warm = LampWick.glow(level) * if (dark) (0.05f + 0.6f * (flame - 1f)).coerceIn(0f, 0.14f)
     else (0.025f + 0.3f * (flame - 1f)).coerceIn(0f, 0.06f)
     drawRect(
         Brush.radialGradient(
@@ -122,4 +165,36 @@ internal fun DrawScope.drawLampFlicker(light: Offset, reach: Float, t: Float, da
             radius = reach * (0.95f + 0.4f * (flame - 1f)),
         ),
     )
+}
+
+/**
+ * Licht und Dunkel über allem, wenn der Docht verstellt ist. Dunkler: Schwarz darüber, weiter weg
+ * von der Lampe mehr. Heller: Alles wird mit warmem Licht vervielfacht ([BlendMode.ColorDodge]), so
+ * bleiben Schrift und Schatten dunkel. Das kann Android ab Version 10; davor kommt etwas Licht dazu.
+ */
+private fun DrawScope.drawWick(light: Offset, reach: Float, flame: Float, dark: Boolean, level: Float) {
+    val dim = LampWick.dim(level)
+    val boost = LampWick.boost(level)
+    if (dim > 0f) {
+        // Brennt die Flamme kurz heller, weicht das Dunkel ein wenig zurück.
+        val depth = dim * (1f - 0.8f * (flame - 1f))
+        drawRect(
+            Brush.radialGradient(
+                0f to Color.Black.copy(alpha = (0.2f * depth).coerceIn(0f, 1f)),
+                1f to Color.Black.copy(alpha = (0.54f * depth).coerceIn(0f, 1f)),
+                center = light,
+                radius = reach,
+            ),
+        )
+    }
+    if (boost > 0f) {
+        val multiplies = BlendMode.ColorDodge.isSupported()
+        val strength = boost * flame * if (multiplies) 1f else 0.35f
+        val warm = if (dark) Color(0.46f, 0.37f, 0.24f) else Color(0.16f, 0.155f, 0.15f)
+        fun lit(part: Float) = (strength * part).let { Color(warm.red * it, warm.green * it, warm.blue * it) }
+        drawRect(
+            Brush.radialGradient(0f to lit(1f), 1f to lit(0.45f), center = light, radius = reach),
+            blendMode = if (multiplies) BlendMode.ColorDodge else BlendMode.Plus,
+        )
+    }
 }
