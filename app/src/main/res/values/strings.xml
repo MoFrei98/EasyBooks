@@ -8,6 +8,7 @@
     <string name="empty_text">Füge eine PDF hinzu, um mit dem Lesen zu beginnen. PDFs aus anderen Apps kannst du auch über „Öffnen mit → Easy Books“ öffnen.</string>
     <string name="page_of">Seite %1$d von %2$d</string>
     <string name="page_of_estimated">Seite %1$d von ca. %2$d</string>
+    <string name="lamp_brightness">Helligkeit der Lampe</string>
     <string name="book_options">Optionen</string>
     <string name="rename">Umbenennen</string>
     <string name="edit_details">Einband und Details</string>
@@ -104,6 +105,9 @@
     <string name="view_old_book">Altes Buch</string>
     <string name="view_slideshow_hint">Helles Papier, die Seiten gleiten zur Seite</string>
     <string name="view_old_book_hint">Ein aufgeschlagenes Buch auf dem Tisch: altes Papier, umblättern wie im Buch</string>
+    <string name="atmospheric_light">Atmosphärisches Licht</string>
+    <string name="atmospheric_light_hint">Über dem Buch flackert eine Lampe. Tippe beim Lesen in die Mitte und dreh am Rädchen rechts oben, um sie heller oder dunkler zu stellen.</string>
+    <string name="atmospheric_light_off_hint">Buch und Tisch sind gleichmäßig hell, nichts flackert.</string>
     <string name="settings_page_size">Schriftgröße</string>
     <string name="page_turn_sound">FX</string>
     <string name="page_turn_sound_hint">Papierrascheln beim Umblättern, Streichholz und Zischen bei der Kerze. Lautstärke über die Medienlautstärke.</string>

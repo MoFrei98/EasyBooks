@@ -64,9 +64,10 @@ internal object Desk {
     /**
      * Malt den Tisch für einen Bildschirm von [width] × [height] Pixeln. Mit [place] liegt dort das
      * aufgeschlagene Buch und die Gegenstände liegen drumherum, angeordnet nach [seed] (jedes Buch
-     * hat seinen eigenen Tisch); ohne (Slideshow) nur Holz.
+     * hat seinen eigenen Tisch); ohne (Slideshow) nur Holz. Ohne [lamp] ist der Tisch abends
+     * gleichmäßig dunkel.
      */
-    fun paint(width: Int, height: Int, place: BookPlace?, dark: Boolean, seed: Int = 0): Bitmap {
+    fun paint(width: Int, height: Int, place: BookPlace?, dark: Boolean, lamp: Boolean, seed: Int = 0): Bitmap {
         val deskWidth = (width * WIDTH).roundToInt()
         val bw = max(1, (deskWidth * SCALE).roundToInt())
         val bh = max(1, (height * SCALE).roundToInt())
@@ -87,7 +88,7 @@ internal object Desk {
         if (place != null) {
             canvas.bookShadow(w, place, c)
             canvas.objects(w, place, place.pageWidth / OBJECT_PAGE_CM, seed)
-            canvas.lamp(w, h, dark)
+            if (lamp) canvas.lamp(w, h, dark) else if (dark) canvas.drawRect(0f, 0f, w * WIDTH, h, paint(0x90000000.toInt()))
         } else if (dark) {
             canvas.drawRect(0f, 0f, w * WIDTH, h, paint(0xA6000000.toInt()))
         }

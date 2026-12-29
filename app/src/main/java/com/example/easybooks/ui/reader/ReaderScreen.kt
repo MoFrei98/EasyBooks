@@ -11,7 +11,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -83,6 +86,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -94,6 +98,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.easybooks.R
 import com.example.easybooks.data.AppSettings
+import com.example.easybooks.data.LAMP_STANDARD
 import com.example.easybooks.data.PageTurn
 import com.example.easybooks.data.ReadingView
 import com.example.easybooks.data.ZoomMode
@@ -109,7 +114,7 @@ import com.example.easybooks.ui.theme.Palette
 import com.example.easybooks.ui.theme.Plaque
 import com.example.easybooks.ui.theme.PlaqueStyle
 import com.example.easybooks.ui.theme.brassSliderColors
-import com.example.easybooks.ui.theme.drawLampFlicker
+import com.example.easybooks.ui.theme.drawLampLight
 import com.example.easybooks.ui.theme.inBookFont
 import com.example.easybooks.ui.theme.lampShade
 import com.example.easybooks.ui.theme.lightOnScreen
@@ -137,6 +142,7 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onOpenBindery: () -> Unit,
     onToggleDark: () -> Unit,
+    onLampLight: (Float) -> Unit,
 ) {
     val vm: ReaderViewModel = viewModel(factory = ReaderViewModel.factory(bookId))
     val state by vm.state.collectAsStateWithLifecycle()
@@ -167,7 +173,7 @@ fun ReaderScreen(
                 // Deckel, Prägung und Titelschrift wie beim Buchbinder gewählt (issue #58).
                 LocalCoverDesign provides rememberCoverDesign(s.binding, s.title, s.author),
             ) {
-                Reader(vm, s, settings, onBack, onOpenBindery, onToggleDark)
+                Reader(vm, s, settings, onBack, onOpenBindery, onToggleDark, onLampLight)
             }
         }
     }
@@ -181,6 +187,7 @@ private fun Reader(
     onBack: () -> Unit,
     onOpenBindery: () -> Unit,
     onToggleDark: () -> Unit,
+    onLampLight: (Float) -> Unit,
 ) {
     // Die Einstellungen gibt es nur in der Bibliothek, beim Lesen stören sie nicht.
     val actions: @Composable RowScope.() -> Unit = {
@@ -191,7 +198,7 @@ private fun Reader(
         ThemeToggleButton(onToggle = onToggleDark, sound = settings.pageTurnSound)
     }
     if (settings.pageSize == ZoomMode.CLOSE) {
-        ReflowReader(vm, ready, settings, onBack, actions)
+        ReflowReader(vm, ready, settings, onBack, onLampLight, actions)
     } else {
         // Startseite nur beim Betreten festlegen, nicht bei jedem Umblättern neu.
         val initialPage = remember { vm.position.page }
@@ -209,6 +216,7 @@ private fun Reader(
             estimated = false,
             onSettled = vm::onPageSettled,
             onBack = onBack,
+            onLampLight = onLampLight,
             actions = actions,
         ) { page, pageOffset, grabRootY, onTap ->
             PageView(
@@ -240,6 +248,7 @@ private fun ReflowReader(
     ready: ReaderState.Ready,
     settings: AppSettings,
     onBack: () -> Unit,
+    onLampLight: (Float) -> Unit,
     actions: @Composable RowScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -287,6 +296,7 @@ private fun ReflowReader(
                 estimated = !current.complete,
                 onSettled = { vm.onReflowPageSettled(current, it) },
                 onBack = onBack,
+                onLampLight = onLampLight,
                 actions = actions,
             ) { index, pageOffset, grabRootY, onTap ->
                 ReflowPageView(
@@ -367,6 +377,7 @@ private fun PagedReader(
     estimated: Boolean,
     onSettled: (Int) -> Unit,
     onBack: () -> Unit,
+    onLampLight: (Float) -> Unit,
     actions: @Composable RowScope.() -> Unit,
     pageContent: @Composable (
         page: Int,
@@ -720,7 +731,15 @@ private fun PagedReader(
     val lastPlace = remember { arrayOfNulls<BookPlace>(1) }
     val place = if (closed) lastPlace[0] else (if (spread) places.near(pagerState.settledPage) else null).also { lastPlace[0] = it }
     // Jedes Buch hat seinen eigenen Tisch: Die Gegenstände liegen je nach Buch anders.
-    val desk = rememberDesk(area.width, area.height, dark, objects = spread, place = place, seed = bookId.hashCode())
+    val desk = rememberDesk(
+        area.width,
+        area.height,
+        dark,
+        objects = spread,
+        place = place,
+        lamp = settings.atmosphericLight,
+        seed = bookId.hashCode(),
+    )
     LaunchedEffect(desk) { if (desk != null) deskReady = true }
     val deskShown by animateFloatAsState(if (desk != null) 1f else 0f, tween(450), label = "desk")
     // Welcher Teil des Tischs zu sehen ist (siehe [readerDesk]).
@@ -737,10 +756,18 @@ private fun PagedReader(
         }
     }
     // Über dem Buch hängt eine Lampe außerhalb des Bildschirms: Ihr Licht flackert über Tisch und
-    // Seiten, abends deutlich, tagsüber nur ein Hauch (issue #56).
+    // Seiten, abends deutlich, tagsüber nur ein Hauch (issue #56). In den Einstellungen kann man sie
+    // ausschalten, dann gibt es auch kein Rädchen (issue #69).
     val lamp = desk?.takeIf { it.light != null }
     val lampTime = rememberCandleTime(burning = lamp != null)
     val night = lamp?.takeIf { it.dark }
+    // Wie hell sie brennt, stellt man am Rädchen ein (issue #69). Das fliegende Buch kennt nur das
+    // gemalte Licht: Erst wenn es offen daliegt, brennt die Lampe wie eingestellt, beim Zuklappen
+    // geht sie zurück.
+    var lampLevel by remember { mutableFloatStateOf(settings.lampLight) }
+    val settled by remember { derivedStateOf { !locked && appear.value >= 1f } }
+    val lampSet by animateFloatAsState(if (settled) 1f else 0f, tween(LAMP_SET_MS), label = "lamp")
+    val wick = remember { { LAMP_STANDARD + (lampLevel - LAMP_STANDARD) * lampSet } }
     Box(
         Modifier
             .fillMaxSize()
@@ -774,7 +801,7 @@ private fun PagedReader(
                 .drawWithContent {
                     drawContent()
                     val light = night?.lightOnScreen(size.width, view()) ?: return@drawWithContent
-                    drawRect(lampShade(light, night.reach), blendMode = BlendMode.SrcAtop)
+                    drawRect(lampShade(light, night.reach, wick()), blendMode = BlendMode.SrcAtop)
                 }
                 .onGloballyPositioned { pagerTop[0] = it.positionInRoot().y }
                 .nestedScroll(shutDrag)
@@ -825,8 +852,26 @@ private fun PagedReader(
                     .fillMaxSize()
                     .drawBehind {
                         val light = lamp.lightOnScreen(size.width, view()) ?: return@drawBehind
-                        drawLampFlicker(light, lamp.reach, lampTime(), lamp.dark)
+                        drawLampLight(light, lamp.reach, lampTime(), lamp.dark, wick())
                     }
+            )
+        }
+
+        // Das Rädchen der Lampe sitzt rechts unter der Leiste und kommt und geht mit ihr (issue #69).
+        var topBarHeight by remember { mutableIntStateOf(0) }
+        AnimatedVisibility(
+            visible = barsVisible && lamp != null,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset { IntOffset(0, topBarHeight) },
+        ) {
+            LampWheel(
+                level = { lampLevel },
+                onTurn = { lampLevel = it },
+                onTurned = { onLampLight(lampLevel) },
+                modifier = Modifier.padding(top = 18.dp, bottom = 18.dp),
             )
         }
 
@@ -836,7 +881,9 @@ private fun PagedReader(
             exit = slideOutVertically { -it } + fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            ReaderTopBar(title = title, onBack = { closeBook() }, actions = actions)
+            Box(Modifier.onSizeChanged { topBarHeight = it.height }) {
+                ReaderTopBar(title = title, onBack = { closeBook() }, actions = actions)
+            }
         }
 
         AnimatedVisibility(
@@ -1011,6 +1058,9 @@ private const val OPEN_WAIT_MS = 2500L
 
 /** Das Buch, das der Reader zeigt (für den Flug zwischen Regal und Tisch, siehe [BookFlight]). */
 private val LocalReaderBook = staticCompositionLocalOf<String?> { null }
+
+/** So schnell geht die Lampe auf die eingestellte Helligkeit, sobald das Buch offen daliegt. */
+private const val LAMP_SET_MS = 600
 
 /** So schnell erscheint das geschlossene Buch beim Öffnen. */
 private const val OPEN_APPEAR_MS = 250

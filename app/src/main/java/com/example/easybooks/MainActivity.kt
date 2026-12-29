@@ -158,7 +158,7 @@ private fun EasyBooksNavigation(
                         topBarActions = {
                             ThemeToggleButton(onToggle = toggleDark, sound = settings.pageTurnSound)
                             IconButton(onClick = openSettings) {
-                                Icon(painterResource(R.drawable.ic_quill_paper), contentDescription = stringResource(R.string.settings))
+                                Icon(painterResource(R.drawable.ic_gear), contentDescription = stringResource(R.string.settings))
                             }
                         },
                     )
@@ -174,6 +174,7 @@ private fun EasyBooksNavigation(
                         onBack = { navController.popBackStack() },
                         onOpenBindery = { BinderyActivity.start(context, bookId) },
                         onToggleDark = toggleDark,
+                        onLampLight = { scope.launch { settingsRepository.setLampLight(it) } },
                     )
                 }
             }
